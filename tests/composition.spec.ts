@@ -2,9 +2,10 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
+import { AttachmentError, AttachmentId, type AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { PtcRuntime, type PtcJsonValue, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -92,8 +93,8 @@ async function composedHost() {
   expect(ctx.workingDirectory).toBeInstanceOf(WorkingDirectoryService)
   expect(ctx.jobs).toBeInstanceOf(LocalJobRegistry)
   ctx.jobs.attachController('composition-controller')
-  const mint = async (name: string, mode: 'native' | 'ptc') => {
-    const session = Session.create(SessionId(name), [], { version: SESSION_FORMAT_VERSION, id: SessionId(name), createdAt: Date.now(), cwd: project, isSeeded: false })
+  const mint = async (name: string, mode: 'native' | 'ptc', cwd = project) => {
+    const session = Session.create(SessionId(name), [], { version: SESSION_FORMAT_VERSION, id: SessionId(name), createdAt: Date.now(), cwd, isSeeded: false })
     const owner = ctx.plugin(() => {})
     const agent = testAgent(owner.ctx, session)
     await ctx.agents.register(agent)
@@ -172,5 +173,34 @@ describe('real composition with DSH tools, jobs and working directory', () => {
     expect(direct.meta).toMatchObject({ result_id: host.published().resultId, cache_hit: true, has_more: false })
     expect(Buffer.byteLength(JSON.stringify(dispatch?.data.meta))).toBeLessThanOrEqual(2048)
     expect(JSON.stringify(dispatch?.data.meta)).not.toContain('Composed evidence.')
+  })
+
+  it('preserves structured WorkingDirectoryError and AttachmentError metadata through ToolRuntime', async () => {
+    const host = await composedHost()
+    const missingCwd = await host.mint('composition-missing-cwd', 'native', join(host.project(), 'absent-dir'))
+    for (const toolName of ['read_pdf', 'async_parse_pdf'] as const) {
+      const result = await host.execute(missingCwd, toolName, { file_path: 'paper.pdf' })
+      expect(result.isError).toBe(true)
+      expect(result.error?.info).toEqual({ name: 'WorkingDirectoryError', code: 'WORKING_DIRECTORY_UNAVAILABLE' })
+    }
+    expect(host.ctx.jobs.list(missingCwd.session.id)).toEqual([])
+
+    const attachmentProvider = host.ctx.plugin((owner: Context) => {
+      owner.provide('attachments', {
+        fileHostPath: () => { throw new AttachmentError('stored attachment is missing', 'ATTACHMENT_NOT_FOUND') },
+      } satisfies Pick<AttachmentStore, 'fileHostPath'>)
+    })
+    await attachmentProvider.await()
+    const withAttachment = await host.mint('composition-attachment-error', 'native')
+    withAttachment.session.append('user/message', createUserMessage({
+      source: { kind: 'user' },
+      content: [{ type: 'file', attachment: { attachmentId: AttachmentId('sha256:' + 'a'.repeat(64)), name: 'paper.pdf', bytes: 128 } }],
+    }), { surfaceOp: 'append' })
+    for (const toolName of ['read_pdf', 'async_parse_pdf'] as const) {
+      const result = await host.execute(withAttachment, toolName, { attachment_id: 'aaaaaaaa' })
+      expect(result.isError).toBe(true)
+      expect(result.error?.info).toEqual({ name: 'AttachmentError', code: 'ATTACHMENT_NOT_FOUND' })
+    }
+    expect(host.ctx.jobs.list(withAttachment.session.id)).toEqual([])
   })
 })

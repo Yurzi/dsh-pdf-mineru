@@ -1,8 +1,10 @@
 import { utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { AttachmentError } from '@deepseek-ai/dsh-attachment'
+import { WorkingDirectoryError } from '@deepseek-ai/dsh-working-directory'
 import { describe, expect, it } from 'vitest'
 import { asCacheKey, asFileId, asOperationId, asProviderConfigId, asResultId, createFileId } from '../src/domain/ids.js'
-import { sanitizeDiagnostic } from '../src/domain/errors.js'
+import { sanitizeDiagnostic, toMinerUFailure } from '../src/domain/errors.js'
 import type { CanonicalParseRequest, ParseDefaults } from '../src/domain/request.js'
 import { narrowPageSelection, normalizeFocusSelection, normalizePageSelection } from '../src/domain/selection.js'
 import { canonicalJson, computeCacheKey } from '../src/domain/cache-key.js'
@@ -141,5 +143,12 @@ describe('identifier and diagnostic safety', () => {
       expect(clean).not.toContain(secret)
     }
     expect(clean).toContain('https://cdn.example/[REDACTED]')
+  })
+
+  it('normalizes structured HarnessError subclasses cleanly in toMinerUFailure', () => {
+    const wd = new WorkingDirectoryError('directory missing', 'WORKING_DIRECTORY_UNAVAILABLE')
+    expect(toMinerUFailure(wd)).toEqual({ code: 'PROVIDER_UNAVAILABLE', message: 'directory missing', retryable: true })
+    const att = new AttachmentError('attachment missing', 'ATTACHMENT_NOT_FOUND')
+    expect(toMinerUFailure(att)).toEqual({ code: 'PROVIDER_UNAVAILABLE', message: 'attachment missing', retryable: true })
   })
 })

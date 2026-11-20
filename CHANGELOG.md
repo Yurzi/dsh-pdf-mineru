@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## 0.2.4
+
+### Changed
+
+- Raise the minimum DSH baseline to `>=0.2.2-rc.5 <0.3.0-0`; align DSH peers, exact development SDK pins (including `@deepseek-ai/dsh-error`), and E2E host-plane GUI exclusions (`open-in-app`, `directory-picker`, `harness-dev-context`, `client-hmr`) with `0.2.2-rc.5`.
+
 ## 0.2.3
 
 ### Changed

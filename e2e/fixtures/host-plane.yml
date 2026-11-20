@@ -13,3 +13,11 @@
   disabled: true
 - id: modules
   disabled: true
+- id: open-in-app
+  disabled: true
+- id: directory-picker
+  disabled: true
+- id: harness-dev-context
+  disabled: true
+- id: client-hmr
+  disabled: true

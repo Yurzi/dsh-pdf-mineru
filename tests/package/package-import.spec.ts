@@ -32,7 +32,7 @@ describe('package contract', () => {
 
   it('aligns DSH peers and exact development pins with the engine baseline', async () => {
     const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
-    expect(manifest.engines).toEqual({ node: '>=24.9.0', dsh: '>=0.2.2-rc.1 <0.3.0-0' })
+    expect(manifest.engines).toEqual({ node: '>=24.9.0', dsh: '>=0.2.2-rc.5 <0.3.0-0' })
     const baseline = /^>=(\S+)/.exec(manifest.engines.dsh)![1]
     const dshPackages = (dependencies: Record<string, string>) => Object.entries(dependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
     for (const [name, range] of dshPackages(manifest.peerDependencies)) expect(range, name).toBe(manifest.engines.dsh)
@@ -58,7 +58,7 @@ describe('package contract', () => {
     }
     for (const name of ['tool-executor-native', 'tool-executor-ptc', 'tool-jobs', 'output-retention']) {
       const packageName = '@deepseek-ai/dsh-' + name
-      expect(manifest.devDependencies[packageName], packageName).toBe('0.2.2-rc.1')
+      expect(manifest.devDependencies[packageName], packageName).toBe('0.2.2-rc.5')
       expect(manifest.dependencies, packageName).not.toHaveProperty(packageName)
       expect(manifest.peerDependencies, packageName).not.toHaveProperty(packageName)
     }
@@ -66,9 +66,9 @@ describe('package contract', () => {
 
   it.each([
     ['0.2.1-rc.2', false, false],
-    ['0.2.2-rc.0', false, false],
-    ['0.2.2-rc.1', true, true],
-    ['0.2.2-rc.2', true, true],
+    ['0.2.2-rc.4', false, false],
+    ['0.2.2-rc.5', true, true],
+    ['0.2.2-rc.6', true, true],
     ['0.2.2', true, true],
     ['0.2.3-rc.1', false, true],
     ['0.2.99', true, true],
