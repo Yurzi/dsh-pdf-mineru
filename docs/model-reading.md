@@ -101,7 +101,7 @@
 
 **来源与页数**
 
-- `provenance`：`provider`、`model`、`parse_method` 是该缓存结果实际使用的解析配置；4.x V1 用档位而不选模型，因此 `model` 为 `null`。`upstream_version` 目前总是 `null`，表示上游引擎版本未知；`index_version`、`reader_version` 是插件自身的索引和阅读协议版本。
+- `provenance`：`provider`、`model`、`parse_method` 是该缓存结果实际使用的解析配置；自部署 4.1+ 用档位而不选模型，因此 `model` 为 `null`。`upstream_version` 目前总是 `null`，表示上游引擎版本未知；`index_version`、`reader_version` 是插件自身的索引和阅读协议版本。
 - `summary.page_count` 与 `page_count_source`：`layout`、`pdfinfo`、`pdfjs` 是可靠的物理页数；`content-list-lower-bound` 只是已知页坐标的下界，不能证明后面的页不存在或为空。
 - `source`：`cache`、`shared-operation`、`provider` 或 `local`（原页视图）。`source_sha256` 是源文件摘要，可作为原页核对的 `expected_sha256`。
 
