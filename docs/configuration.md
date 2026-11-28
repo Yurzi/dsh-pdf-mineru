@@ -23,9 +23,9 @@
 
 连接测试针对当前草稿中的 Provider 设置（地址、协议选项等），不需要先保存；API Key 则只使用凭据服务中已保存的值，新输入的密钥要先保存再测试。修改地址、凭据或 Provider 字段后，上一次的测试结果会被清除。
 
-测试只确认 API 可访问以及服务声明的能力：4.x V1 会显示部署支持的档位、产物格式和来源类型。测试通过不代表解析效果已经验证。
+测试只确认 API 可访问以及服务声明的能力：自部署 4.1+ 会显示部署支持的档位、产物格式和来源类型。测试通过不代表解析效果已经验证。
 
-测试未通过时，状态后会显示服务返回的诊断。4.x V1 的诊断以服务端错误码开头，例如 `engine_dead`（推理引擎出现致命错误）、`invalid_api_key`（API Key 无效）或 Router 的 `upstream_unavailable`（没有健康的后端）。解析失败的错误信息也带有同样的错误码。
+测试未通过时，状态后会显示服务返回的诊断。自部署 4.1+ 的诊断以服务端错误码开头，例如 `engine_dead`（推理引擎出现致命错误）、`invalid_api_key`（API Key 无效）或 Router 的 `upstream_unavailable`（没有健康的后端）。解析失败的错误信息也带有同样的错误码。
 
 ### 访问限制
 
@@ -43,7 +43,7 @@
 | 类型 | 适用服务 | 可配置的解析选项 | 不接受的字段 |
 | --- | --- | --- | --- |
 | `official-v4` | MinerU 官方云 API | `models`；共享解析默认值（不支持 `txt`） | `tier`、`ocrMode`、`modelMap` |
-| `self-hosted-v1` | 自部署 MinerU 4.x，V1 API | `tier`（flash / basic / standard / advanced，可省略由服务端决定）、`ocrMode`（auto / txt / ocr） | `modelMap` |
+| `self-hosted-v1` | 自部署 MinerU 4.1+，Tasks API | `tier`（flash / basic / standard / advanced，可省略由服务端决定）、`ocrMode`（auto / txt / ocr） | `modelMap` |
 | `self-hosted-legacy-v2` | 自部署 MinerU 3.x，旧版 `/tasks` API | `modelMap`（pipeline / vlm 到 backend 名称的映射）；共享解析默认值 | `tier`、`ocrMode` |
 
 各类型的共同规则：
@@ -51,14 +51,15 @@
 - **官方云** 只接受 HTTPS，必须配置凭据。
 - **自部署** 默认要求 HTTPS；本机或内网 HTTP 需打开 `allowInsecureHttp`。凭据可选。
 - `configuredVersion` 是自部署服务的缓存版本标记。原地升级服务或模型后修改它，旧结果就不会再被复用。
-- 4.x V1 不使用共享默认值里的模型、语言、公式、表格设置。切换到 V1 时这些值在草稿中保持不变，但不会发送给服务，也不影响缓存。
+- 自部署 4.1+ 不使用共享默认值里的模型、语言、公式、表格设置。切换到 V1 时这些值在草稿中保持不变，但不会发送给服务，也不影响缓存。
 - `txt` 与 `auto` 是不同的解析方式，缓存也分开。`txt` 不保证服务端完全不运行视觉模型。官方云无法表达 `txt`，选中官方云时不能使用它。
 - 档位、OCR 模式、解析方式、模型或 Provider 类型变化都会产生新的缓存身份，下次读取会重新解析。
 
-### 4.x V1 的能力边界
+### 自部署 4.1+（Tasks API）的能力边界
 
-- 工具一次处理一个文件。插件通过上传会话提交文件，下载 ZIP 结果后发布到自己的缓存，不保存服务端资源 ID。
-- 不提供 URL / inline 来源、回调、服务端取消、HTML/DOCX 产物选择等上游功能。
+- 工具一次处理一个文件。插件通过 `POST /v1/tasks` 提交清单，仅在文件处于 `waiting-file` 时 PUT 字节，再从 `result_url` 下载 `default` ZIP 并发布到自己的缓存。不保存服务端资源 ID。MinerU 4.1+ 不再返回 `model_output.json`，因此该 Provider 的解析产物不含 `model-output`。
+- 需要 MinerU 4.1 或更高版本。4.0.x 的 Jobs API（`/v1/uploads`、`/v1/parse/jobs`）已不再支持；连接测试会提示升级服务。
+- 不提供 URL 来源、回调、服务端取消、HTML/DOCX 产物选择等上游功能。
 - 输入类型仍限于 PDF、常见图片和 doc/docx/ppt/pptx/xls/xlsx；原页核对只支持 PDF。
 - `read_pdf` 的 `pages` 是对已解析结果按物理页筛选，不是上游的 page_range 语法。
 - 服务端会在任务结束后按保留期回收任务和产物（`MINERU_API_RETENTION_SECONDS`，默认 24 小时，`0` 关闭）。插件在任务完成时立即下载结果并发布到自己的缓存，不依赖服务端继续保留；下载时出现 `file_not_found` 通常说明保留期设得过短，或服务在任务完成后重启过。
@@ -96,7 +97,7 @@ defaults:
   table: true
 ```
 
-自部署 4.x（V1）：
+自部署 4.1+（Tasks API）：
 
 ```yaml
 schemaVersion: 3
@@ -109,7 +110,7 @@ providers:
     apiKeyEnv: MINERU_API_KEY
     tier: standard              # 可省略，由服务端选择；不是具体模型名
     ocrMode: auto               # auto / txt / ocr
-    configuredVersion: '4.0.12' # 原地升级服务或模型后修改
+    configuredVersion: '4.2.3' # 原地升级服务或模型后修改
 ```
 
 自部署 3.x（旧版）：

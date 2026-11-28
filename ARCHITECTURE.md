@@ -54,7 +54,7 @@ loopback RPC → settings persistence / ParseService.probe / StorageMaintenanceS
 
 `domain/cache-key.ts` 的规范 JSON 是缓存格式的一部分：键排序，Unicode 与数字规范化，规范化后的键碰撞明确拒绝。不能换成依赖属性插入顺序的 `JSON.stringify`。固定向量测试保护现有身份，Provider 的 `compatibilityKey` 输入同样有金样测试。
 
-缓存等价由源内容、解析语义、所需产物、Provider 兼容标识和相应 schema 版本决定。文件显示名、阅读参数（pages、focus、query、block_id、cursor）、输出预算和附图开关都不影响解析身份；原页视图不创建解析缓存。`txt` 不等于 `auto`；official-v4 无法表达 `txt`，必须拒绝，不能折叠成 `ocr=false`。4.x V1 的档位进入 `compatibilityKey`，OCR 模式经 `parseMethod` 进入缓存键；V1 内部的模型、语言、公式、表格使用固定占位值，只用于缓存规范化，不发送给上游。
+缓存等价由源内容、解析语义、所需产物、Provider 兼容标识和相应 schema 版本决定。文件显示名、阅读参数（pages、focus、query、block_id、cursor）、输出预算和附图开关都不影响解析身份；原页视图不创建解析缓存。`txt` 不等于 `auto`；official-v4 无法表达 `txt`，必须拒绝，不能折叠成 `ocr=false`。自部署 4.1+ 的档位进入 `compatibilityKey`，OCR 模式经 `parseMethod` 进入缓存键；V1 内部的模型、语言、公式、表格使用固定占位值，只用于缓存规范化，不发送给上游。
 
 ## 请求生命周期
 
@@ -111,7 +111,7 @@ worker 的加固：快照硬上限 200 MiB（同时受更小的配置上限约�
 <storageRoot>/                       默认 $DSH_HOME/cache/pdf-mineru
   results/sha256/<prefix>/<cache-key>/
     manifest.json
-    files/<file-id>/                 full.md、content_list.json、layout.json、model.json、images/
+    files/<file-id>/                 full.md、content_list.json、layout.json、images/；model.json 仅在 Provider 提供 model-output 时存在（官方云与 3.x；4.1+ Tasks 不含此项）
   staging/<operation-id>/
   quarantine/
   .process.lock                      持久的锁协议版本标记
@@ -133,14 +133,14 @@ worker 的加固：快照硬上限 200 MiB（同时受更小的配置上限约�
 
 三种 Provider 由配置显式选择，不自动探测或降级：
 
-- **self-hosted-v1**（4.x）：先 `GET /v1/health` 和 `/v1/tiers` 确认支持 zip、file_id 和所配档位，再创建上传、PUT 字节、完成上传、创建解析任务、轮询并下载结果。只接收 `tier` 和 `ocrMode`。结果中的 Markdown、middle/structured JSON、模型输出和图片归一到现有产物形状；`provenance.model` 为 `null`。不依赖服务器重启后可能失效的资源 ID。HTTP 错误体和单文件任务错误都按 V1 的 `{ type, code, message, param }` 读取：诊断以上游 code 开头，合法的 code 记入 `providerCode`，状态码到错误类型和可重试性的映射不变。
+- **self-hosted-v1**（MinerU 4.1+ Tasks API）：先 `GET /v1/health` 和 `/v1/tiers` 确认 `task_output_formats` 含 `default`、`sources` 含 `upload` 以及所配档位，再 `POST /v1/tasks` 提交清单，仅在文件为 `waiting-file` 且带 `upload` 时 PUT 字节（无 complete），轮询 `GET /v1/tasks/{task_id}`，并从 `files[].result_url` 下载 `default` ZIP。只接收 `tier` 和 `ocrMode`。结果中的 Markdown、middle/structured JSON 和图片归一到现有产物形状；4.1+ 不再提供 `model_output.json`，因此不要求 `model-output`；`provenance.model` 为 `null`。不依赖服务器重启后可能失效的资源 ID。HTTP 错误体和单文件任务错误按 `{ code, message, param? }` 读取（4.1 不再发出 `type`）：诊断以上游 code 开头，合法的 code 记入 `providerCode`，状态码到错误类型和可重试性的映射不变。MinerU 4.0.x Jobs API 不再支持。
 - **self-hosted-legacy-v2**（3.x）：只使用 `/health`、multipart `/tasks` 和结果端点，接收 `modelMap` 与共享解析默认值。
 - **official-v4**：官方批量上传 URL 分配、裸 PUT、状态轮询和 ZIP 下载，按 data_id 映射。
 
 安全约束：
 
 - 认证请求固定 `redirect: "error"`。官方预签名 PUT 显式使用空 headers；CDN 下载不带认证头。V1 字节上传只在上传地址与配置端点同源时附带 API Key，拒绝 HTTPS 端点返回的跨源明文上传地址。
-- 只重试幂等 GET，以及重新打开源文件流的上传 PUT 和结果下载。官方分配 POST、multipart POST、V1 的创建上传 / 完成 / 创建任务 POST 绝不自动重放。重试遵守退避、`Retry-After`、取消和次数上限；重试诊断只含类型化的操作、状态和计数，不含错误消息、URL、header、body、凭据或路径。
+- 只重试幂等 GET，以及重新打开源文件流的上传 PUT 和结果下载。官方分配 POST、multipart POST、自部署 `POST /v1/tasks` 创建请求绝不自动重放。重试遵守退避、`Retry-After`、取消和次数上限；重试诊断只含类型化的操作、状态和计数，不含错误消息、URL、header、body、凭据或路径。
 - 源文件流式计算哈希，上传前立即复核 size、mtime、device、inode。
 - ZIP 用 yauzl 惰性读取条目：先校验路径、类型、声明大小和压缩比，再逐条目流式写入 staging，限制下载大小、条目数、单条目和总解压量；拒绝绝对路径、路径穿越、符号链接和压缩炸弹。不要恢复整包或整条目读入内存的做法。
 - 凭据每次 Provider 调用解析一次，不缓存、不持久化。解析顺序在 `plugin/credentials.ts`：有 DSH 凭据服务时只问它（已保存值优先，回退由宿主决定）；没有该服务时才读 `process.env`。

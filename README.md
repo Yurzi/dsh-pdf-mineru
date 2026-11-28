@@ -6,14 +6,14 @@
 
 **用 MinerU 解析 PDF，让 DeepSeek Harness 里的 Agent 按证据阅读文档**
 
-支持 MinerU 官方云（v4）、自部署 MinerU 4.x（V1 API）和 3.x（旧版任务 API）。Agent 可以分段读取正文、公式、表格和插图，长文档在后台解析，关键内容可在本地回看原页核对。
+支持 MinerU 官方云（v4）、自部署 MinerU 4.1+（Tasks API）和 3.x（旧版任务 API）。Agent 可以分段读取正文、公式、表格和插图，长文档在后台解析，关键内容可在本地回看原页核对。
 
 <p>
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Awesome DSH Plugin"></a>
   <a href="https://www.npmjs.com/package/dsh-pdf-mineru"><img src="https://img.shields.io/npm/v/dsh-pdf-mineru?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/Node.js-%3E%3D24.9.0-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js >=24.9.0"></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.5%20%3C0.3.0--0-111827?style=flat-square" alt="DSH >=0.2.2-rc.5 <0.3.0-0"></a>
-  <img src="https://img.shields.io/badge/MinerU-Official%20v4%20%7C%20Self--hosted%204.x%20V1%20%7C%203.x%20legacy-2563EB?style=flat-square" alt="MinerU Official v4, Self-hosted 4.x V1, 3.x legacy">
+  <img src="https://img.shields.io/badge/MinerU-Official%20v4%20%7C%20Self--hosted%204.1%2B%20Tasks%20%7C%203.x%20legacy-2563EB?style=flat-square" alt="MinerU Official v4, Self-hosted 4.1+ Tasks, 3.x legacy">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
 </p>
 
@@ -75,9 +75,9 @@ dsh plugin --profile web add link:/absolute/path/to/dsh-pdf-mineru
 2. 选择「MinerU 云服务」，在 API Key 输入框粘贴 Token，点击 **保存**。密钥由 DSH 凭据服务保管，不写入插件配置。
 3. 点击 **测试连接** 确认可用。
 
-**B. 自部署 MinerU 4.x（V1 API）**
+**B. 自部署 MinerU 4.1+（Tasks API）**
 
-1. 启动 MinerU 4.x 的 API 服务（常见地址 `http://localhost:8000`）。
+1. 启动 MinerU 4.1 或更高版本的 API 服务（常见地址 `http://localhost:8000`，例如 `mineru-kit api-server --host 127.0.0.1 --port 8000 --tier standard`）。MinerU 4.0.x 已不再支持。
 2. 选择「自部署 4.x」，填写服务地址；本机 HTTP 地址需在「连接选项」中开启「允许 HTTP 明文连接」。
 3. 按需选择解析档位（tier）和 OCR 模式（auto / txt / ocr），测试连接后保存。
 
@@ -129,13 +129,13 @@ dsh plugin --profile web add link:/absolute/path/to/dsh-pdf-mineru
 <details>
 <summary><strong>扫描件识别效果不好怎么办？</strong></summary>
 
-在设置页把解析方式改为 `ocr`（4.x V1 对应各 profile 的 OCR 模式）。模型工具不接受 `ocr`、`model` 等解析参数，不能让 Agent 通过工具参数切换。修改解析配置会产生新的缓存身份，下次读取会重新解析。
+在设置页把解析方式改为 `ocr`（自部署 4.1+ 对应各 profile 的 OCR 模式）。模型工具不接受 `ocr`、`model` 等解析参数，不能让 Agent 通过工具参数切换。修改解析配置会产生新的缓存身份，下次读取会重新解析。
 </details>
 
 <details>
 <summary><strong>Pipeline 和 VLM 有什么区别？</strong></summary>
 
-两者是官方云和 3.x 旧版服务的解析模型。Pipeline 速度快、资源占用低，适合多数常规版面；VLM 使用视觉多模态模型，复杂图文混排和特殊公式效果通常更好。4.x V1 不选择模型，改用解析档位。
+两者是官方云和 3.x 旧版服务的解析模型。Pipeline 速度快、资源占用低，适合多数常规版面；VLM 使用视觉多模态模型，复杂图文混排和特殊公式效果通常更好。自部署 4.1+ 不选择模型，改用解析档位。
 </details>
 
 <details>

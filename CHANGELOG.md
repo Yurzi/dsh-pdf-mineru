@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## Unreleased
+
+### Changed
+
+- Self-hosted `self-hosted-v1` now speaks the MinerU 4.1+ Tasks API only (`POST /v1/tasks`, `GET /v1/tasks/{task_id}`, per-file `result_url`). Connection tests look for `features.task_output_formats` including `default` and `sources` including `upload`.
+- MinerU 4.1+ no longer returns `model_output.json`. Canonical requests for this provider omit the `model-output` artifact, which changes cache identity; previously cached 4.0 results are not reused.
+
+### Removed
+
+- Support for the MinerU 4.0.x Jobs API (`/v1/uploads`, `/v1/parse/jobs`, `output_formats: zip`). Deployments still on 4.0.x need to upgrade to MinerU 4.1 or later.
+
+### Fixed
+
+- Self-hosted MinerU 4.1+ (including 4.2.x) can be used again: connection tests no longer report a missing zip output, and parsing follows the Tasks protocol ([#6](https://github.com/Yurzi/dsh-pdf-mineru/issues/6)).
+
 ## 0.2.4
 
 ### Changed
