@@ -10,7 +10,7 @@ import type { MinerUModel } from '../src/domain/request.js'
 import { createProvider } from '../src/providers/registry.js'
 import { SelfHostedV1Provider } from '../src/providers/self-hosted-v1/index.js'
 import { SelfHostedLegacyV2Provider } from '../src/providers/self-hosted-legacy-v2/index.js'
-import { canonicalParseRequest, prepareSource } from '../src/source/prepared-source.js'
+import { artifactsForProvider, canonicalParseRequest, prepareSource } from '../src/source/prepared-source.js'
 import { canonicalRequest, tempDir } from './support/provider-context.js'
 
 const v1Config = (ocrMode: SelfHostedV1Config['ocrMode']): SelfHostedV1Config => ({ ...defaultProviderConfig('self-hosted-v1'), ocrMode })
@@ -81,7 +81,7 @@ describe('explicit self-hosted profiles', () => {
     const source = await prepareSource(path, Number.MAX_SAFE_INTEGER, new AbortController().signal)
     const keys = (['auto', 'txt', 'ocr'] as const).map(ocrMode => {
       const config = v1Config(ocrMode)
-      const request = canonicalParseRequest(effectiveParseDefaults(DEFAULT_PARSE_DEFAULTS, config), source)
+      const request = canonicalParseRequest(effectiveParseDefaults(DEFAULT_PARSE_DEFAULTS, config), source, artifactsForProvider(config.type))
       expect(request.semantics).toMatchObject({ parseMethod: ocrMode, ocr: ocrMode === 'ocr' })
       const compatibility = new SelfHostedV1Provider(config).compatibilityKey(request)
       return { compatibility, cache: computeCacheKey(request, request.files[0]!, compatibility) }
