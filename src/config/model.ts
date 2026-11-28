@@ -7,7 +7,7 @@ export { PROVIDER_TYPES, type MinerUProviderId } from '../domain/ids.js'
 /** Plugin configuration version, independent of upstream APIs and cached result schemas. */
 export const MINERU_CONFIG_SCHEMA_VERSION = 3 as const
 
-/** Parse tiers advertised by the MinerU 4.0+ self-hosted V1 API. */
+/** Parse tiers advertised by the MinerU 4.1+ self-hosted Tasks API. */
 export const SELF_HOSTED_TIERS = ['flash', 'basic', 'standard', 'advanced'] as const
 export type SelfHostedTier = typeof SELF_HOSTED_TIERS[number]
 
@@ -50,12 +50,17 @@ export interface ProviderTraits {
   readonly requiresCredential: boolean
   /** The protocol selects a pipeline/vlm model; otherwise provenance reports model null. */
   readonly selectsModel: boolean
+  /**
+   * When false, canonical requests omit `model-output`. MinerU 4.1+ Tasks results do not
+   * include ModelJson (`model_output.json` was removed from the public API).
+   */
+  readonly includesModelOutput: boolean
 }
 
 export const PROVIDER_TRAITS: { readonly [T in MinerUProviderId]: ProviderTraits } = {
-  'self-hosted-v1': { requiresCredential: false, selectsModel: false },
-  'self-hosted-legacy-v2': { requiresCredential: false, selectsModel: true },
-  'official-v4': { requiresCredential: true, selectsModel: true },
+  'self-hosted-v1': { requiresCredential: false, selectsModel: false, includesModelOutput: false },
+  'self-hosted-legacy-v2': { requiresCredential: false, selectsModel: true, includesModelOutput: true },
+  'official-v4': { requiresCredential: true, selectsModel: true, includesModelOutput: true },
 }
 
 export interface StorageConfig {

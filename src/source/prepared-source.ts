@@ -6,10 +6,12 @@ import { MinerUError, failure } from '../domain/errors.js'
 import {
   ARTIFACT_KINDS,
   CANONICAL_PARSE_REQUEST_SCHEMA_VERSION,
+  type ArtifactKind,
   type CanonicalParseRequest,
   type ParseDefaults,
   type PreparedSourceFile,
 } from '../domain/request.js'
+import { PROVIDER_TRAITS, type MinerUProviderId } from '../config/model.js'
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.pdf', '.png', '.jpg', '.jpeg', '.jp2', '.webp', '.gif', '.bmp', '.tif', '.tiff',
@@ -65,13 +67,24 @@ export async function assertSourcesUnchanged(sources: readonly PreparedSourceFil
   }
 }
 
+/** Artifacts required for a new parse of this provider; model-output is omitted for 4.1+ Tasks. */
+export function artifactsForProvider(type: MinerUProviderId): readonly ArtifactKind[] {
+  return PROVIDER_TRAITS[type].includesModelOutput
+    ? ARTIFACT_KINDS
+    : ARTIFACT_KINDS.filter(kind => kind !== 'model-output')
+}
+
 /** Canonical single-file request; semantics come only from the effective parse defaults. */
-export function canonicalParseRequest(defaults: ParseDefaults, source: PreparedSourceFile): CanonicalParseRequest {
+export function canonicalParseRequest(
+  defaults: ParseDefaults,
+  source: PreparedSourceFile,
+  requiredArtifacts: readonly ArtifactKind[] = ARTIFACT_KINDS,
+): CanonicalParseRequest {
   const { model, parseMethod, language, formula, table } = defaults
   return {
     schemaVersion: CANONICAL_PARSE_REQUEST_SCHEMA_VERSION,
     files: [{ fileId: source.fileId, name: source.name, bytes: source.bytes, sha256: source.sha256 }],
     semantics: { model, ocr: parseMethod === 'ocr', parseMethod, language, formula, table },
-    requiredArtifacts: ARTIFACT_KINDS,
+    requiredArtifacts,
   }
 }

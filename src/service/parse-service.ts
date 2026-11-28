@@ -10,7 +10,7 @@ import { emitDiagnostic, type MinerUDiagnosticEvent, type MinerUDiagnosticSink }
 import { validateProviderCapabilities, type MinerUProvider, type ProviderCallContext, type ProviderJobSnapshot } from '../providers/contract.js'
 import type { ProviderRetryEvent } from '../providers/http/retry.js'
 import type { ProviderFactory } from '../providers/registry.js'
-import { assertSourcesUnchanged, canonicalParseRequest, prepareSource } from '../source/prepared-source.js'
+import { artifactsForProvider, assertSourcesUnchanged, canonicalParseRequest, prepareSource } from '../source/prepared-source.js'
 import type { StorageAccessGate } from '../storage/access-gate.js'
 import type { ResultRepository, ResultTransaction } from '../storage/result-repository.js'
 import type { SharedOperation, SharedOperationRegistry, SharedOutcome } from './shared-operations.js'
@@ -181,7 +181,7 @@ export class ParseService {
   private async prepare(sourcePath: string, config: MinerUConfig, signal: AbortSignal, cacheOnly: boolean): Promise<Pending> {
     const resolved = this.active(config)
     const source = await prepareSource(sourcePath, Math.min(config.limits.maxFileBytes, resolved.provider.capabilities.maxFileBytes ?? config.limits.maxFileBytes), signal)
-    const prepared: PreparedParseRequest = { request: canonicalParseRequest(effectiveParseDefaults(config.defaults, resolved.config), source), sources: [source] }
+    const prepared: PreparedParseRequest = { request: canonicalParseRequest(effectiveParseDefaults(config.defaults, resolved.config), source, artifactsForProvider(resolved.config.type)), sources: [source] }
     const file = prepared.request.files[0]!
     validateProviderCapabilities(prepared.request, resolved.provider.capabilities)
     const compatibility = resolved.provider.compatibilityKey(prepared.request)
