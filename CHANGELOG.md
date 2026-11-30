@@ -2,11 +2,11 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
-## Unreleased
+## 0.2.6
 
 ### Fixed
 
-- Persist a stable per-storage-root host identity instead of hashing `os.hostname()` into `.process.lock` and owner records, so a DHCP / reverse-DNS hostname change no longer permanently fail-closes plugin activation. Idle v2 fences migrate to protocol v3; leftover owners from a mismatched hostname still fail closed ([#7](https://github.com/Yurzi/dsh-pdf-mineru/issues/7)).
+- Persist a stable per-storage-root host identity (verified against a hashed OS machine identifier when available) instead of hashing `os.hostname()` into `.process.lock` and owner records, so a DHCP / reverse-DNS hostname change no longer permanently fail-closes plugin activation. Idle v2 fences migrate safely to protocol v3; foreign machines and leftover owners from a mismatched hostname still fail closed ([#7](https://github.com/Yurzi/dsh-pdf-mineru/issues/7)).
 
 ## 0.2.5
 
