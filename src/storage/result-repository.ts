@@ -566,7 +566,7 @@ export class ResultRepository {
     const safeSourcePath = assertQuarantineSourcePath(this.paths, sourcePath)
     const publishedSegments = containedSegments(this.paths.resultsDir(), safeSourcePath)
     if (publishedSegments?.length === 2) {
-      const users = await listUseRecords(this.paths)
+      const users = await listUseRecords(this.paths, authority.identityOptions)
       if (users.some(user => user.kind !== 'dead')) {
         throw new MinerUError(failure('STORAGE_LOCKED', 'Published MinerU data is in use by an active or unverifiable reader'))
       }
@@ -625,7 +625,7 @@ export class ResultRepository {
       this.mutationLock.assertScope(scope)
       // Any live or unverifiable process user makes cleanup a no-op. Dead records
       // are not treated as active proof; their unique directories are pruned by maintenance.
-      const users = await listUseRecords(this.paths)
+      const users = await listUseRecords(this.paths, this.mutationLock.identityOptions)
       if (users.some(user => user.kind !== 'dead')) return 0
 
       const stagingRoot = this.paths.stagingDir()

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { ProcessLock, protocolFence, storageOwnerState, type ProcessLockScope } from '../src/storage/process-lock.js'
+import { listUseRecords } from '../src/storage/access-gate.js'
 import { hashHostname, hostIdentityPath, V2_FENCE_TOKEN, V3_FENCE_TOKEN } from '../src/storage/host-identity.js'
 import { StoragePaths } from '../src/storage/paths.js'
 import { tempRoot } from './support/storage-fixtures.js'
@@ -313,6 +314,72 @@ describe('scoped ProcessLock', () => {
     expect(id).toMatch(/^[0-9a-f]{64}$/)
     const fence = JSON.parse(await readFile(join(root, '.process.lock'), 'utf8'))
     expect(fence).toEqual(protocolFence(V3_FENCE_TOKEN, id))
+  })
+
+  it('enforces the OS fingerprint on an already-initialized v3 root across lock and use records', async () => {
+    const { root, paths } = await fixture()
+    const machineA = new ProcessLock(paths, { acquireTimeoutMs: 1000, pollIntervalMs: 2, osFingerprint: () => '1'.repeat(64) })
+    await machineA.initialize()
+    await mkdir(join(root, '.lock', 'users', `u_${machineA.ownerHostId}_1999999_${'aa'.repeat(16)}`), { recursive: true })
+    const machineB = new ProcessLock(paths, { acquireTimeoutMs: 1000, pollIntervalMs: 2, osFingerprint: () => '2'.repeat(64) })
+    await expect(machineB.initialize())
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('different machine') } })
+    await expect(listUseRecords(paths, { osFingerprint: () => '2'.repeat(64) }))
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('different machine') } })
+    await expect(listUseRecords(paths, { osFingerprint: () => '1'.repeat(64) }))
+      .resolves.toEqual([expect.objectContaining({ kind: 'dead' })])
+  })
+
+  it('refuses to recreate a missing host identity from a v3 fence while lock or use records remain', async () => {
+    const { root, paths } = await fixture()
+    const lock = new ProcessLock(paths, { acquireTimeoutMs: 1000, pollIntervalMs: 2 })
+    await lock.initialize()
+    const hostId = lock.ownerHostId
+    const claimDir = join(root, '.lock', 'claims', `c_${hostId}_1999999_${'11'.repeat(16)}`)
+    await mkdir(claimDir, { recursive: true })
+    await rm(hostIdentityPath(join(root, '.lock')))
+    await expect(new ProcessLock(paths, { acquireTimeoutMs: 1000, pollIntervalMs: 2 }).initialize())
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('missing while lock records are present') } })
+    await expect(readFile(hostIdentityPath(join(root, '.lock')), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+
+    await rm(claimDir, { recursive: true })
+    const userDir = join(root, '.lock', 'users', `u_${hostId}_1999999_${'22'.repeat(16)}`)
+    await mkdir(userDir, { recursive: true })
+    await expect(listUseRecords(paths)).resolves.toEqual([expect.objectContaining({ kind: 'unknown' })])
+    await expect(new ProcessLock(paths, { acquireTimeoutMs: 1000, pollIntervalMs: 2 }).initialize())
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('missing while lock records are present') } })
+    await expect(readFile(hostIdentityPath(join(root, '.lock')), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('does not create host-identity when rejecting a legacy v1 or mismatched-hostname v2 lock', async () => {
+    const { root, paths } = await fixture(100)
+    await writeFile(paths.processLockFile(), JSON.stringify({ pid: process.pid, ownerToken: 'legacy', createdAt: 1, hostname: 'old-box' }))
+    await expect(new ProcessLock(paths, { acquireTimeoutMs: 100, pollIntervalMs: 2 }).initialize())
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED' } })
+    await expect(readFile(hostIdentityPath(join(root, '.lock')), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+
+    await writeV2Fence(root, 'old-wifi')
+    const claim = join(root, '.lock', 'claims', `c_${hashHostname('old-wifi')}_1_${'ab'.repeat(16)}`)
+    await mkdir(claim, { recursive: true })
+    await writeFile(join(claim, 'ticket'), '1')
+    await expect(new ProcessLock(paths, { acquireTimeoutMs: 100, pollIntervalMs: 2, hostname: () => 'new-wifi' }).initialize())
+      .rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('host identity change') } })
+    await expect(readFile(hostIdentityPath(join(root, '.lock')), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('serializes two processes that race to migrate an idle v2 fence after a hostname change', async () => {
+    const { root } = await fixture()
+    await writeV2Fence(root, 'old-wifi')
+    await writeFile(join(root, 'counter'), '0')
+    const peers = Array.from({ length: 2 }, () => worker(root, 'loop', { DSH_PDF_MINERU_HOSTNAME: 'new-wifi' }))
+    await Promise.all(peers.map(peer => peer.wait('ready')))
+    peers.forEach(peer => peer.child.send('start'))
+    await Promise.all(peers.map(peer => peer.wait('done')))
+    expect(await Promise.all(peers.map(peer => peer.exited))).toEqual([0, 0])
+    expect(await readFile(join(root, 'counter'), 'utf8')).toBe('16')
+    const id = await identityId(root)
+    expect(JSON.parse(await readFile(join(root, '.process.lock'), 'utf8'))).toEqual(protocolFence(V3_FENCE_TOKEN, id))
+    expect(await readdir(join(root, '.lock', 'claims'))).toEqual([])
   })
 
 })

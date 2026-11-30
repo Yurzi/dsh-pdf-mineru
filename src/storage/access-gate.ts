@@ -1,9 +1,9 @@
 /** In-process reader/exclusive gate with cross-process reader and producer owner records. */
-import { mkdir, opendir, rm } from 'node:fs/promises'
+import { lstat, mkdir, opendir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { throwMinerU } from '../domain/errors.js'
 import type { StoragePaths } from './paths.js'
-import { hostContextForRoot } from './host-identity.js'
+import { hostContextForRoot, type HostIdentityOptions } from './host-identity.js'
 import {
   createStorageOwnerId,
   storageOwnerState,
@@ -34,11 +34,18 @@ function errnoCode(error: unknown): string | undefined {
 }
 
 /** Classify unique owner directories. Foreign and unverifiable owners fail closed. */
-export async function listUseRecords(paths: StoragePaths): Promise<readonly ClassifiedUseRecord[]> {
+export async function listUseRecords(
+  paths: StoragePaths,
+  options?: HostIdentityOptions,
+): Promise<readonly ClassifiedUseRecord[]> {
   const usersDir = paths.lockUsersDir()
-  const context = await hostContextForRoot(paths.root)
+  const context = await hostContextForRoot(paths.root, options)
   const records: ClassifiedUseRecord[] = []
   try {
+    const dirStat = await lstat(usersDir)
+    if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) {
+      throwMinerU('STORAGE_LOCKED', 'Storage coordination paths must be real directories, not symlinks')
+    }
     const directory = await opendir(usersDir)
     let count = 0
     for await (const entry of directory) {
@@ -131,17 +138,18 @@ export class StorageAccessGate {
   }
 
   private async assertNoActiveRecords(pruneDead: boolean, scope?: ProcessLockScope): Promise<void> {
-    const records = await listUseRecords(this.paths)
+    const records = await listUseRecords(this.paths, this.lock.identityOptions)
     if (pruneDead) {
       if (scope === undefined) throw new TypeError('Use-record pruning requires a process lock scope')
       this.lock.assertScope(scope)
+      const context = await hostContextForRoot(this.paths.root, this.lock.identityOptions)
       for (const record of records) {
-        if (record.kind === 'dead' && storageOwnerState(record.id, await hostContextForRoot(this.paths.root)) === 'dead') {
+        if (record.kind === 'dead' && storageOwnerState(record.id, context) === 'dead') {
           await rm(join(this.paths.lockUsersDir(), record.id), { recursive: true, force: true })
         }
       }
     }
-    const remaining = pruneDead ? await listUseRecords(this.paths) : records
+    const remaining = pruneDead ? await listUseRecords(this.paths, this.lock.identityOptions) : records
     if (remaining.some(record => record.kind !== 'dead')) {
       throwMinerU('STORAGE_LOCKED', 'MinerU storage is in use or its owner cannot be safely verified')
     }
