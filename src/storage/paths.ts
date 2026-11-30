@@ -101,9 +101,14 @@ export class StoragePaths {
     return join(this.root, '.process.lock')
   }
 
-  /** v2 bakery lock state directory (<root>/.lock). */
+  /** Bakery lock state directory (<root>/.lock). */
   lockDir(): string {
     return join(this.root, '.lock')
+  }
+
+  /** Persisted stable host identity (<root>/.lock/host-identity). */
+  hostIdentityFile(): string {
+    return join(this.lockDir(), 'host-identity')
   }
 
   /** v2 bakery claim directory (<root>/.lock/claims). */

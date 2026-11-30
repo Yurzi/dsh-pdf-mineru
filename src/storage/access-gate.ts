@@ -3,6 +3,7 @@ import { mkdir, opendir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { throwMinerU } from '../domain/errors.js'
 import type { StoragePaths } from './paths.js'
+import { hostContextForRoot } from './host-identity.js'
 import {
   createStorageOwnerId,
   storageOwnerState,
@@ -35,6 +36,7 @@ function errnoCode(error: unknown): string | undefined {
 /** Classify unique owner directories. Foreign and unverifiable owners fail closed. */
 export async function listUseRecords(paths: StoragePaths): Promise<readonly ClassifiedUseRecord[]> {
   const usersDir = paths.lockUsersDir()
+  const context = await hostContextForRoot(paths.root)
   const records: ClassifiedUseRecord[] = []
   try {
     const directory = await opendir(usersDir)
@@ -49,7 +51,7 @@ export async function listUseRecords(paths: StoragePaths): Promise<readonly Clas
         records.push({ kind: 'unknown', id })
         continue
       }
-      const state = storageOwnerState(id)
+      const state = storageOwnerState(id, context)
       if (state === 'live') records.push({ kind: 'active', record: { id } })
       else if (state === 'dead') records.push({ kind: 'dead', id, record: { id } })
       else records.push({ kind: 'unknown', id })
@@ -84,7 +86,7 @@ export class StorageAccessGate {
       ownerId = await this.lock.withLock(async scope => {
         this.lock.assertScope(scope)
         if (this.exclusive) throwMinerU('STORAGE_LOCKED', 'MinerU storage maintenance is in progress')
-        const id = createStorageOwnerId('u')
+        const id = createStorageOwnerId('u', this.lock.ownerHostId)
         await mkdir(join(this.paths.lockUsersDir(), id), { mode: 0o700 })
         return id
       }, signal)
@@ -134,7 +136,7 @@ export class StorageAccessGate {
       if (scope === undefined) throw new TypeError('Use-record pruning requires a process lock scope')
       this.lock.assertScope(scope)
       for (const record of records) {
-        if (record.kind === 'dead' && storageOwnerState(record.id) === 'dead') {
+        if (record.kind === 'dead' && storageOwnerState(record.id, await hostContextForRoot(this.paths.root)) === 'dead') {
           await rm(join(this.paths.lockUsersDir(), record.id), { recursive: true, force: true })
         }
       }

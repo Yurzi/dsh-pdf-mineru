@@ -4,14 +4,18 @@
  * Each attempt owns a never-reused directory. Reclamation can delete only a
  * confirmed-dead owner's unique directory, never a shared/reused lock pathname.
  */
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, opendir, rename, rm, writeFile } from 'node:fs/promises'
-import { hostname } from 'node:os'
 import { dirname, join, parse, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { MinerUError, failure } from '../domain/errors.js'
 import type { StoragePaths } from './paths.js'
+import {
+  currentHostnameHash, hostIdentityPath, loadOrCreateHostIdentity,
+  recoverHostIdentityFromId, V2_FENCE_TOKEN, V3_FENCE_TOKEN,
+  type HostIdentity, type HostIdentityOptions, type StorageHostContext,
+} from './host-identity.js'
 
 export interface ProcessLockPayload {
   readonly pid: number
@@ -19,33 +23,52 @@ export interface ProcessLockPayload {
   readonly createdAt: number
   readonly hostname: string
 }
-export interface ProcessLockOptions {
+export interface ProcessLockOptions extends HostIdentityOptions {
   readonly acquireTimeoutMs?: number
   readonly pollIntervalMs?: number
 }
 const scopeBrand = Symbol('MinerU mutation scope')
 export interface ProcessLockScope { readonly [scopeBrand]: true }
-const HOST = createHash('sha256').update(hostname().toLowerCase()).digest('hex')
 const OWNER_ID = /^([cu])_([0-9a-f]{64})_([1-9][0-9]{0,9})_([0-9a-f]{32})$/
+const FENCE_HOST = /^(mineru-lock-protocol-v[23]):([0-9a-f]{64})$/
 const MAX_CLAIMS = 256
-// A persistent *foreign-host* payload also fences old v1 implementations out.
-const FENCE: ProcessLockPayload = Object.freeze({
-  pid: 1, ownerToken: 'mineru-lock-protocol-v2', createdAt: 0,
-  hostname: 'mineru-lock-protocol-v2:' + HOST,
-})
+const PROTOCOL_PID = 1
+const PROTOCOL_CREATED_AT = 0
 
-export function createStorageOwnerId(prefix: 'c' | 'u', pid = process.pid): string {
-  if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 2_147_483_647) throw new TypeError('Invalid storage owner PID')
-  return `${prefix}_${HOST}_${pid}_${randomUUID().replaceAll('-', '')}`
+export function protocolFence(token: typeof V2_FENCE_TOKEN | typeof V3_FENCE_TOKEN, hostId: string): ProcessLockPayload {
+  return Object.freeze({
+    pid: PROTOCOL_PID, ownerToken: token, createdAt: PROTOCOL_CREATED_AT,
+    hostname: `${token}:${hostId}`,
+  })
 }
-export function storageOwnerState(id: string): 'live' | 'dead' | 'foreign' | 'unknown' {
+
+export function createStorageOwnerId(prefix: 'c' | 'u', hostId: string, pid = process.pid): string {
+  if (!/^[0-9a-f]{64}$/.test(hostId)) throw new TypeError('Invalid storage host identity')
+  if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 2_147_483_647) throw new TypeError('Invalid storage owner PID')
+  return `${prefix}_${hostId}_${pid}_${randomUUID().replaceAll('-', '')}`
+}
+export function storageOwnerState(id: string, context: StorageHostContext): 'live' | 'dead' | 'foreign' | 'unknown' {
   const match = OWNER_ID.exec(id)
   if (match === null) return 'unknown'
-  if (match[2] !== HOST) return 'foreign'
+  if (!context.reclaimableHostIds.has(match[2]!)) return 'foreign'
   const pid = Number(match[3])
   if (!Number.isSafeInteger(pid) || pid > 2_147_483_647) return 'unknown'
   try { process.kill(pid, 0); return 'live' }
   catch (error) { return errno(error) === 'ESRCH' ? 'dead' : 'unknown' }
+}
+
+function isProtocolFence(record: Partial<ProcessLockPayload> | undefined, token: string, hostId?: string): record is ProcessLockPayload {
+  if (record === undefined || record === null || typeof record !== 'object') return false
+  if (record.pid !== PROTOCOL_PID || record.ownerToken !== token || record.createdAt !== PROTOCOL_CREATED_AT) return false
+  if (typeof record.hostname !== 'string') return false
+  const match = FENCE_HOST.exec(record.hostname)
+  return match !== null && match[1] === token && (hostId === undefined || match[2] === hostId)
+}
+
+function fenceHostId(record: ProcessLockPayload): string {
+  const match = FENCE_HOST.exec(record.hostname)
+  if (match === null) throw locked('Storage protocol fence has an invalid host identity')
+  return match[2]!
 }
 function errno(error: unknown): string | undefined { return (error as NodeJS.ErrnoException | undefined)?.code }
 function locked(message: string): MinerUError { return new MinerUError(failure('STORAGE_LOCKED', message)) }
@@ -97,19 +120,31 @@ export class ProcessLock {
   private readonly claimsDir: string
   private readonly timeoutMs: number
   private readonly pollMs: number
+  private readonly identityOptions: HostIdentityOptions
   private queueTail: Promise<void> = Promise.resolve()
   private activeScope: ProcessLockScope | undefined
   private manualLease: Lease | undefined
+  private identity: HostIdentity | undefined
+  private hostContext: StorageHostContext | undefined
 
   constructor(public readonly paths: StoragePaths, options: ProcessLockOptions = {}) {
     this.lockDir = join(paths.root, '.lock')
     this.claimsDir = join(this.lockDir, 'claims')
     this.timeoutMs = options.acquireTimeoutMs ?? 5000
     this.pollMs = options.pollIntervalMs ?? 15
+    this.identityOptions = { hostname: options.hostname, osFingerprint: options.osFingerprint }
     if (!Number.isSafeInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > 120_000
       || !Number.isSafeInteger(this.pollMs) || this.pollMs < 1 || this.pollMs > 5000) {
       throw new TypeError('Invalid storage lock timeout or poll interval')
     }
+  }
+  /** Host key embedded in owner directory names after initialize(). */
+  get ownerHostId(): string {
+    if (this.hostContext === undefined) throw new TypeError('Storage lock host identity is not initialized')
+    return this.hostContext.ownerHostId
+  }
+  createOwnerId(prefix: 'c' | 'u', pid = process.pid): string {
+    return createStorageOwnerId(prefix, this.ownerHostId, pid)
   }
   /** Diagnostic only. Never grants another invocation mutation authority. */
   isHeld(): boolean { return this.activeScope !== undefined }
@@ -136,31 +171,118 @@ export class ProcessLock {
   async initialize(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted()
     await ensureDirectory(this.paths.root)
+    await ensureDirectory(this.lockDir)
+    await this.bindHostIdentity()
     await this.ensureProtocolFence()
     await ensureDirectory(this.claimsDir)
     await ensureDirectory(join(this.lockDir, 'users'))
     signal?.throwIfAborted()
   }
+  private async bindHostIdentity(): Promise<void> {
+    const raw = await readSmallFile(this.paths.processLockFile(), 1024)
+    let value: unknown
+    try { value = JSON.parse(raw ?? '') } catch { value = undefined }
+    const record = value as Partial<ProcessLockPayload> | undefined
+    if (isProtocolFence(record, V3_FENCE_TOKEN)) {
+      this.identity = await recoverHostIdentityFromId(hostIdentityPath(this.lockDir), fenceHostId(record), this.identityOptions)
+      return
+    }
+    this.identity = await loadOrCreateHostIdentity(hostIdentityPath(this.lockDir), this.identityOptions)
+  }
+  private hostContextFromFence(ownerHostId: string): StorageHostContext {
+    const reclaimableHostIds = new Set<string>([ownerHostId, currentHostnameHash(this.identityOptions)])
+    if (this.identity !== undefined) reclaimableHostIds.add(this.identity.id)
+    return { ownerHostId, reclaimableHostIds }
+  }
+  private async publishFence(path: string, fence: ProcessLockPayload): Promise<string | undefined> {
+    const temporary = join(this.paths.root, '.lock-fence-' + randomUUID() + '.tmp')
+    try {
+      await writeFile(temporary, JSON.stringify(fence), { flag: 'wx', mode: 0o600 })
+      // Atomic no-replace publication. rename would overwrite a concurrent v1 owner.
+      try { await link(temporary, path) }
+      catch (error) { if (errno(error) !== 'EEXIST') throw locked('Storage protocol fence requires local filesystem hard-link support') }
+    } finally { await rm(temporary, { force: true }) }
+    return await readSmallFile(path, 1024)
+  }
+  private async replaceV2Fence(path: string, expectedRaw: string, fence: ProcessLockPayload): Promise<void> {
+    const current = await readSmallFile(path, 1024)
+    if (current !== expectedRaw) {
+      throw locked('Storage protocol fence changed during host-identity migration')
+    }
+    const temporary = join(this.paths.root, '.lock-fence-' + randomUUID() + '.tmp')
+    try {
+      await writeFile(temporary, JSON.stringify(fence), { flag: 'wx', mode: 0o600 })
+      await rename(temporary, path)
+    } finally { await rm(temporary, { force: true }) }
+  }
+  private async coordinationOwnerNames(signal?: AbortSignal): Promise<readonly string[]> {
+    const names: string[] = []
+    for (const directory of [this.claimsDir, join(this.lockDir, 'users')]) {
+      let entries
+      try { entries = await opendir(directory) }
+      catch (error) {
+        if (errno(error) === 'ENOENT') continue
+        throw error
+      }
+      for await (const entry of entries) {
+        signal?.throwIfAborted()
+        if (entry.name === '.' || entry.name === '..') continue
+        names.push(entry.name)
+      }
+    }
+    return names
+  }
   private async ensureProtocolFence(): Promise<void> {
+    if (this.identity === undefined) throw new TypeError('Storage host identity is not initialized')
     const path = this.paths.processLockFile()
+    const v3 = protocolFence(V3_FENCE_TOKEN, this.identity.id)
     let raw = await readSmallFile(path, 1024)
     if (raw === undefined) {
-      const temporary = join(this.paths.root, '.lock-fence-' + randomUUID() + '.tmp')
-      try {
-        await writeFile(temporary, JSON.stringify(FENCE), { flag: 'wx', mode: 0o600 })
-        // Atomic no-replace publication. rename would overwrite a concurrent v1 owner.
-        try { await link(temporary, path) }
-        catch (error) { if (errno(error) !== 'EEXIST') throw locked('Storage protocol fence requires local filesystem hard-link support') }
-      } finally { await rm(temporary, { force: true }) }
-      raw = await readSmallFile(path, 1024)
+      raw = await this.publishFence(path, v3)
     }
     let value: unknown
     try { value = JSON.parse(raw ?? '') } catch { value = undefined }
     const record = value as Partial<ProcessLockPayload> | undefined
-    if (record === null || typeof record !== 'object' || record.pid !== FENCE.pid
-      || record.ownerToken !== FENCE.ownerToken || record.createdAt !== 0 || record.hostname !== FENCE.hostname) {
-      throw locked('Legacy or foreign storage lock: stop all MinerU processes before a coordinated upgrade and manual lock recovery; never remove a live lock')
+    if (isProtocolFence(record, V3_FENCE_TOKEN, this.identity.id)) {
+      this.hostContext = this.hostContextFromFence(this.identity.id)
+      return
     }
+    if (isProtocolFence(record, V3_FENCE_TOKEN)) {
+      // A v3 fence is authoritative when the identity file was missing or rewritten.
+      const fenceId = fenceHostId(record)
+      this.identity = await recoverHostIdentityFromId(hostIdentityPath(this.lockDir), fenceId, this.identityOptions)
+      if (this.identity.id !== fenceId) {
+        throw locked('Legacy or foreign storage lock: stop all MinerU processes before a coordinated upgrade and manual lock recovery; never remove a live lock')
+      }
+      this.hostContext = this.hostContextFromFence(this.identity.id)
+      return
+    }
+    if (isProtocolFence(record, V2_FENCE_TOKEN)) {
+      const legacyHostId = fenceHostId(record)
+      const hostnameMatches = legacyHostId === currentHostnameHash(this.identityOptions)
+      const owners = await this.coordinationOwnerNames()
+      if (owners.length === 0) {
+        await this.replaceV2Fence(path, raw ?? '', v3)
+        const migrated = await readSmallFile(path, 1024)
+        let published: unknown
+        try { published = JSON.parse(migrated ?? '') } catch { published = undefined }
+        if (!isProtocolFence(published as Partial<ProcessLockPayload>, V3_FENCE_TOKEN, this.identity.id)) {
+          throw locked('Storage protocol fence changed during host-identity migration')
+        }
+        this.hostContext = this.hostContextFromFence(this.identity.id)
+        return
+      }
+      if (hostnameMatches) {
+        // Honor the live v2 fence so a still-running v2 process can verify our claims.
+        this.hostContext = this.hostContextFromFence(legacyHostId)
+        return
+      }
+      throw locked(
+        'Storage lock records cannot be safely verified after a host identity change; '
+        + 'stop all MinerU processes and, only when none are running, remove leftover .lock/claims and .lock/users entries; never remove a live lock',
+      )
+    }
+    throw locked('Legacy or foreign storage lock: stop all MinerU processes before a coordinated upgrade and manual lock recovery; never remove a live lock')
   }
   private async enter(signal?: AbortSignal): Promise<Lease> {
     const deadline = performance.now() + this.timeoutMs
@@ -169,7 +291,7 @@ export class ProcessLock {
     try {
       await this.initialize(signal)
       this.checkDeadline(deadline, signal)
-      const id = createStorageOwnerId('c')
+      const id = this.createOwnerId('c')
       const candidatePath = join(this.claimsDir, id)
       await mkdir(candidatePath, { mode: 0o700 })
       claimPath = candidatePath // Own only after successful exclusive directory creation.
@@ -237,7 +359,7 @@ export class ProcessLock {
       signal?.throwIfAborted()
       if (++count > MAX_CLAIMS) throw locked('Storage lock contender limit exceeded')
       if (!entry.name.startsWith('c_') || !entry.isDirectory() || entry.isSymbolicLink()) throw locked('Invalid storage lock claim')
-      const state = storageOwnerState(entry.name)
+      const state = storageOwnerState(entry.name, this.hostContextFromFence(this.ownerHostId))
       if (state === 'unknown' || state === 'foreign') throw locked('Storage lock owner cannot be safely verified on this host')
       const path = join(this.claimsDir, entry.name)
       if (state === 'dead') {
