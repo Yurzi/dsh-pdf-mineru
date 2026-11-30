@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const [modulePath, root, mode] = process.argv.slice(2)
-const { ProcessLock, createStorageOwnerId } = await import(pathToFileURL(modulePath).href)
+const { ProcessLock } = await import(pathToFileURL(modulePath).href)
 const lock = new ProcessLock({ root, processLockFile: () => join(root, '.process.lock') }, { acquireTimeoutMs: 4000, pollIntervalMs: 2 })
 const receive = kind => new Promise(resolve => {
   const listener = value => { if (value === kind) { process.off('message', listener); resolve() } }
@@ -15,7 +15,7 @@ try {
   await start
   if (mode === 'choosing') {
     await lock.initialize()
-    await mkdir(join(root, '.lock', 'claims', createStorageOwnerId('c')))
+    await mkdir(join(root, '.lock', 'claims', lock.createOwnerId('c')))
     const release = receive('release')
     process.send({ kind: 'entered' })
     await release

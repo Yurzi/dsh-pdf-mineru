@@ -123,7 +123,7 @@ worker 的加固：快照硬上限 200 MiB（同时受更小的配置上限约�
 
 **读取**：普通读取不修改存储。损坏结果返回 `CACHE_CORRUPT`，等待显式维护；生产者清理自己的 staging 与隔离已发布结果是两种不同权限。没有自动淘汰。启动时的 staging TTL 清理同样受锁和使用记录保护。
 
-**ProcessLock**：文件系统 Lamport bakery。claim 目录名原子地携带主机指纹、PID 和随机身份，永不复用；按 `(ticket, id)` 排队，同一实例内也走 FIFO。嵌套变更显式传递 `ProcessLockScope` 并校验归属，不隐式重入；排队可取消。只有同主机 PID 确认 ESRCH 时才删除对应 owner 的目录；PID 存活、外部主机、权限不明或格式损坏都 fail closed，不按 TTL 抢锁。`.process.lock` 以临时文件加 hard link 原子发布，阻止旧协议版本使用旧锁路径。
+**ProcessLock**：文件系统 Lamport bakery。claim 目录名原子地携带稳定主机身份、PID 和随机身份，永不复用；按 `(ticket, id)` 排队，同一实例内也走 FIFO。嵌套变更显式传递 `ProcessLockScope` 并校验归属，不隐式重入；排队可取消。只有同主机 PID 确认 ESRCH 时才删除对应 owner 的目录；PID 存活、外部主机、权限不明或格式损坏都 fail closed，不按 TTL 抢锁。主机身份来自 `<root>/.lock/host-identity` 中原子创建的随机标识（可选地用 OS machine-id 的哈希做校验），不用 `os.hostname()`，以免 macOS 随 DHCP / 反向 DNS 改名后围栏永久失败。`.process.lock` 为协议 v3 围栏，以临时文件加 hard link 原子发布；空闲的 v2 围栏可迁移到 v3（含主机名已变化、且无 claim / 使用记录的情况）。仍在运行的 v2 进程若主机名仍然匹配，则继续沿用 v2 围栏和基于主机名哈希的 owner id，以免新旧进程同时认为自己持锁。遗留的、主机名已不匹配的 owner 记录不得按 PID 回收。
 
 **使用记录**：`StorageAccessGate.runShared` 在锁内登记唯一的 `.lock/users/` 目录，覆盖读者或生产者实际 I/O 的整个生命周期，结束后只删除自己的目录。不能用 `Promise.race` 提前释放仍在 I/O 的记录。插件不在整个生命周期内持锁。
 
