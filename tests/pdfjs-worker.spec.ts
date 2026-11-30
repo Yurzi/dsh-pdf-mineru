@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { buildPdfjsArgs } from '../src/reader/page/pdfjs-backend.js'
 
 interface WorkerResult {
@@ -91,9 +91,9 @@ function runWorker(args: readonly string[]): Promise<WorkerResult> {
 }
 
 /** A private per-test directory, so the subprocess-bound tests can run concurrently. */
-async function workerDir() {
+async function workerDir(onFinished: (fn: () => Promise<void>) => void) {
   const root = await mkdtemp(join(tmpdir(), 'mineru-pdfjs-worker-test-'))
-  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  onFinished(() => rm(root, { recursive: true, force: true }))
   return { root, snapshotPath: join(root, 'source.pdf'), outputPath: join(root, 'page.png') }
 }
 
@@ -110,8 +110,8 @@ describe.concurrent('PDF.js page worker', () => {
     expect(args).toHaveLength(8)
   })
 
-  it('renders a real one-page PDF offline with controlled stdout only', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('renders a real one-page PDF offline with controlled stdout only', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     const source = makePdf()
     await writeFile(snapshotPath, source)
     const result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, source.byteLength))
@@ -126,8 +126,8 @@ describe.concurrent('PDF.js page worker', () => {
     expect(png.byteLength).toBeLessThanOrEqual(8 * 1024 * 1024)
   })
 
-  it('honors page rotation before computing the bounded render scale', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('honors page rotation before computing the bounded render scale', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     const source = makePdf('0 0 200 100', 90)
     await writeFile(snapshotPath, source)
     const result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, source.byteLength))
@@ -138,7 +138,7 @@ describe.concurrent('PDF.js page worker', () => {
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([800, 1600])
   })
 
-  it('passes slash-terminated resource URLs to PDF.js under a backslash path separator', async ({ expect }) => {
+  it('passes slash-terminated resource URLs to PDF.js under a backslash path separator', async ({ expect, onTestFinished }) => {
     // Simulate Windows' path.sep: PDF.js rejects resource URLs that do not end with "/",
     // which previously surfaced as an invalid-PDF exit for every document.
     const windowsSeparator = 'data:text/javascript,' + encodeURIComponent([
@@ -147,7 +147,7 @@ describe.concurrent('PDF.js page worker', () => {
       "path.sep = '\\\\'",
       'syncBuiltinESMExports()',
     ].join('\n'))
-    const { snapshotPath, outputPath } = await workerDir()
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     const source = makePdf()
     await writeFile(snapshotPath, source)
     const result = await runWorker(['--import', windowsSeparator, ...buildPdfjsArgs(snapshotPath, outputPath, 1, source.byteLength)])
@@ -156,8 +156,8 @@ describe.concurrent('PDF.js page worker', () => {
     expect(result.stdout.toString()).toBe('{"page_count":1}')
   })
 
-  it('uses exit 21 without diagnostics for invalid PDFs and page ranges', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('uses exit 21 without diagnostics for invalid PDFs and page ranges', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     await writeFile(snapshotPath, 'not a PDF at a private path')
     let result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, 1024))
     expect(result).toEqual(silentExit(21))
@@ -168,8 +168,8 @@ describe.concurrent('PDF.js page worker', () => {
     expect(result).toEqual(silentExit(21))
   })
 
-  it('rejects input and raw page resource limits before Canvas allocation', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('rejects input and raw page resource limits before Canvas allocation', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     let source = makePdf()
     await writeFile(snapshotPath, source)
     let result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, source.byteLength - 1))
@@ -185,8 +185,8 @@ describe.concurrent('PDF.js page worker', () => {
     expect(result).toEqual(silentExit(22))
   })
 
-  it('renders annotation appearances without executing actions or external URIs', async ({ expect }) => {
-    const { root, snapshotPath, outputPath } = await workerDir()
+  it('renders annotation appearances without executing actions or external URIs', async ({ expect, onTestFinished }) => {
+    const { root, snapshotPath, outputPath } = await workerDir(onTestFinished)
     const plain = makePdf()
     await writeFile(snapshotPath, plain)
     let result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, plain.byteLength))
@@ -202,16 +202,16 @@ describe.concurrent('PDF.js page worker', () => {
     expect(await readFile(interactiveOutput)).not.toEqual(plainPng)
   })
 
-  it('maps oversized embedded image resources to exit 22', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('maps oversized embedded image resources to exit 22', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     const source = makeOversizedImagePdf()
     await writeFile(snapshotPath, source)
     const result = await runWorker(buildPdfjsArgs(snapshotPath, outputPath, 1, source.byteLength))
     expect(result).toEqual(silentExit(22))
   })
 
-  it('uses exit 23 for output failures without exposing paths', async ({ expect }) => {
-    const { snapshotPath, outputPath } = await workerDir()
+  it('uses exit 23 for output failures without exposing paths', async ({ expect, onTestFinished }) => {
+    const { snapshotPath, outputPath } = await workerDir(onTestFinished)
     const source = makePdf()
     await writeFile(snapshotPath, source)
     await writeFile(outputPath, 'pre-existing')
