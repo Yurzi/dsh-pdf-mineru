@@ -13,7 +13,7 @@ import { processResult, renderRoot, snapshotPath, unavailable, writeBackendPng }
 const original = Buffer.from('%PDF-1.7\nimmutable input\n%%EOF\n')
 
 /** Poppler is missing; the PDF.js worker writes the given PNG and reports metadata. */
-const pdfjsOnly = (png: Uint8Array = testPng(), metadata = '{"page_count":3}', exitCode = 0): PdfPageProcessRunner => async request => {
+const pdfjsOnly = (png: Uint8Array = testPng(), metadata: Uint8Array | string = '{"page_count":3}', exitCode = 0): PdfPageProcessRunner => async request => {
   if (request.command === 'pdfinfo') throw unavailable('ENOENT')
   await writeBackendPng(request, png)
   return processResult(metadata, { exitCode })
@@ -101,8 +101,41 @@ describe('PDF page renderer automatic fallback', () => {
     await expectClean()
   })
 
-  it.each(['{}', '{"page_count":0}', '{"page_count":1000001}', '{"page_count":3,"path":"private"}', 'not-json'])('rejects malformed worker metadata: %s', async metadata => {
-    await expect(createPdfPageRenderer({ runProcess: pdfjsOnly(testPng(), metadata), temporaryRoot: fx.root })(input())).rejects.toMatchObject({ failure: { code: 'INVALID_REQUEST' } })
+  it.each([
+    '{}',
+    '{"page_count":0}',
+    '{"page_count":1000001}',
+    '{"page_count":3,"path":"private"}',
+    'not-json',
+    Buffer.from([0xff]),
+  ])('rejects malformed worker protocol output: %s', async metadata => {
+    await expect(createPdfPageRenderer({ runProcess: pdfjsOnly(testPng(), metadata), temporaryRoot: fx.root })(input())).rejects.toMatchObject({
+      failure: {
+        code: 'PROVIDER_UNAVAILABLE',
+        retryable: false,
+        message: expect.stringContaining('malformed protocol response'),
+      },
+    })
+    await expectClean()
+  })
+
+  it.each(['', '\n', '\r\n', '  \r\n'])('reports empty worker stdout on exit 0 as a missing protocol response rather than an invalid PDF: %j', async stdout => {
+    const error = await createPdfPageRenderer({
+      runProcess: async request => {
+        if (request.command === 'pdfinfo') throw unavailable('ENOENT')
+        return processResult(stdout, { exitCode: 0 })
+      },
+      temporaryRoot: fx.root,
+    })(input()).then(() => undefined, (reason: unknown) => reason)
+
+    expect(error).toMatchObject({
+      failure: {
+        code: 'PROVIDER_UNAVAILABLE',
+        retryable: false,
+        message: expect.stringContaining('did not produce a protocol response'),
+      },
+    })
+    expect((error as { failure: { message: string } }).failure.message).not.toContain('invalid page metadata')
     await expectClean()
   })
 

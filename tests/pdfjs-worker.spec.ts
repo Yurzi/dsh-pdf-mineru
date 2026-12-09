@@ -142,8 +142,11 @@ describe.concurrent('PDF.js page worker', () => {
     // Simulate Windows' path.sep: PDF.js rejects resource URLs that do not end with "/",
     // which previously surfaced as an invalid-PDF exit for every document.
     const windowsSeparator = 'data:text/javascript,' + encodeURIComponent([
+      "import fs from 'node:fs'",
       "import path from 'node:path'",
       "import { syncBuiltinESMExports } from 'node:module'",
+      // Keep POSIX symlink realpath working during ESM resolution on Node 26+ while path.sep is "\\".
+      'fs.realpathSync = fs.realpathSync.native',
       "path.sep = '\\\\'",
       'syncBuiltinESMExports()',
     ].join('\n'))

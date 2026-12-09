@@ -158,9 +158,20 @@ function killChild(child: ChildProcess): void {
  * Allow-listed renderer environment. `TZ=UTC` keeps Poppler's localized time-zone
  * names (printed in the system code page on Windows, which ignores LC_ALL) out of
  * pdfinfo date fields; no other host variable is inherited besides PATH.
+ * When the host runtime is Electron (`process.versions.electron`) and the target
+ * command is the `pdfjs` worker (`process.execPath`), include `ELECTRON_RUN_AS_NODE=1`
+ * so Electron executes the worker script in Node mode instead of its GUI subsystem.
  */
-export function rendererEnvironment(path: string | undefined = process.env.PATH): Record<string, string> {
-  return { PATH: path ?? '', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' }
+export function rendererEnvironment(
+  path: string | undefined = process.env.PATH,
+  command: PdfPageProcessRequest['command'] = 'pdfinfo',
+  versions: Readonly<Partial<NodeJS.ProcessVersions>> = process.versions,
+): Record<string, string> {
+  const env: Record<string, string> = { PATH: path ?? '', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' }
+  if (command === 'pdfjs' && typeof versions.electron === 'string' && versions.electron.length > 0) {
+    env.ELECTRON_RUN_AS_NODE = '1'
+  }
+  return env
 }
 
 /** Spawn a fixed local renderer command without a shell; settle only after child close/reaping. */
@@ -170,7 +181,7 @@ export const runPdfPageProcess: PdfPageProcessRunner = request => new Promise((r
   try {
     child = spawn(request.command === 'pdfjs' ? process.execPath : request.command, [...request.args], {
       cwd: request.cwd,
-      env: rendererEnvironment(),
+      env: rendererEnvironment(process.env.PATH, request.command),
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -400,11 +411,24 @@ function parsePdfjsPageCount(result: PdfPageProcessResult): number {
   if (result.exitCode === 22) throw new MinerUError(failure('RESULT_TOO_LARGE', 'PDF.js page rendering exceeded a resource limit'))
   if (result.exitCode === 21) throw invalid('PDF.js could not inspect or render the requested PDF page (invalid, encrypted, unsupported PDF, or page out of range)')
   if (result.exitCode !== 0) throw new MinerUError(failure('PROVIDER_UNAVAILABLE', 'PDF.js page renderer exited unexpectedly', true))
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(result.stdout)
+  } catch {
+    throw new MinerUError(failure('PROVIDER_UNAVAILABLE', 'PDF.js page renderer returned a malformed protocol response'))
+  }
+  if (text.trim().length === 0) {
+    throw new MinerUError(failure('PROVIDER_UNAVAILABLE', 'PDF.js page renderer did not produce a protocol response (host runtime may not be executing the worker in Node mode)'))
+  }
   let parsed: unknown
-  try { parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.stdout)) } catch { throw invalid('PDF.js returned invalid page metadata') }
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new MinerUError(failure('PROVIDER_UNAVAILABLE', 'PDF.js page renderer returned a malformed protocol response'))
+  }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || Object.keys(parsed).length !== 1 || !('page_count' in parsed)
     || !Number.isSafeInteger(parsed.page_count) || typeof parsed.page_count !== 'number' || parsed.page_count < 1 || parsed.page_count > MAX_PAGE_COUNT) {
-    throw invalid('PDF.js returned invalid page metadata')
+    throw new MinerUError(failure('PROVIDER_UNAVAILABLE', 'PDF.js page renderer returned a malformed protocol response'))
   }
   return parsed.page_count
 }

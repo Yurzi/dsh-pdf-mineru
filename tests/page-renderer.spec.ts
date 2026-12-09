@@ -105,6 +105,12 @@ describe('renderPdfPage with Poppler', () => {
 
   it('spawns renderers with an allow-listed UTC environment', () => {
     expect(rendererEnvironment('/usr/bin')).toEqual({ PATH: '/usr/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' })
+    expect(rendererEnvironment('/usr/bin', 'pdfinfo', { electron: '35.1.2' })).toEqual({ PATH: '/usr/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' })
+    expect(rendererEnvironment('/usr/bin', 'pdftoppm', { electron: '35.1.2' })).toEqual({ PATH: '/usr/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' })
+    expect(rendererEnvironment('/usr/bin', 'pdfjs', {})).toEqual({ PATH: '/usr/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' })
+    expect(rendererEnvironment('/usr/bin', 'pdfjs', { electron: '35.1.2' })).toEqual({
+      PATH: '/usr/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC', ELECTRON_RUN_AS_NODE: '1',
+    })
   })
 
   it('rejects process output beyond the declared capture bound', async () => {

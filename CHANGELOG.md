@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## Unreleased
+
+### Fixed
+
+- Pass `ELECTRON_RUN_AS_NODE=1` to the local PDF.js page-rendering worker when the host runtime is Electron (`process.versions.electron`), so `read_pdf` original-page view (`view: "page"`) works in DSH Desktop without requiring Poppler ([#8](https://github.com/Yurzi/dsh-pdf-mineru/issues/8)). Poppler subprocesses and plain Node.js hosts keep the existing four-variable environment allow-list.
+- Report empty or malformed PDF.js worker stdout on exit `0` as a renderer protocol failure (`PROVIDER_UNAVAILABLE`) instead of `INVALID_REQUEST` (`PDF.js returned invalid page metadata`), distinguishing an unexecuted worker from a corrupt or encrypted PDF ([#8](https://github.com/Yurzi/dsh-pdf-mineru/issues/8)).
+
 ## 0.2.6
 
 ### Fixed
