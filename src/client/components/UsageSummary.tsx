@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconRefreshOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StorageAreaStatistics } from '../../contracts/maintenance.js'
 import { formatBytes } from '../helpers.js'
 import type { MineruKey } from '../locales.js'

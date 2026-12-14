@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useSettings } from '../settings-context.js'
 import { actionBarMode } from '../settings-state.js'
 import { cx } from './Field.js'

@@ -72,7 +72,7 @@ export function useSettingsController({ rpc, credentials }: SettingsControllerOp
   const [credentialVersion, setCredentialVersion] = useState(0)
   const [credentialError, setCredentialError] = useState<string>()
   const [mutation, setMutation] = useState<CredentialMutation>()
-  const lock = useRef<CredentialMutation>()
+  const lock = useRef<CredentialMutation | undefined>(undefined)
   const loadSequence = useRef(0)
 
   const reload = useCallback(async (): Promise<void> => {

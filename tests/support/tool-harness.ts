@@ -4,8 +4,14 @@ import { AttachmentId, type AttachmentStore, type FileAttachmentRef, type SaveIm
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage, ToolCallId, type LlmRuntime } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, SessionId, type Session, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
+import {
+  ArraySessionData, SessionDataService,
+  type ReadonlySessionData, type SessionData, type SessionDataCreateOptions, type SessionDataReadOptions, type SessionDataWriteOptions,
+} from '@deepseek-ai/dsh-session-data'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { ToolDefinition, ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { onTestFinished, vi } from 'vitest'
 import type { MinerUConfig, OutputConfig } from '../../src/config/model.js'
@@ -61,9 +67,38 @@ export interface ToolHarnessOptions {
 export const FILE_REF: FileAttachmentRef = { attachmentId: AttachmentId('sha256:' + 'a'.repeat(64)), name: 'paper.pdf', bytes: 100 }
 export const ATTACHMENT_HOST_PATH = '/dsh-owned/paper.pdf'
 
+export class TestSessionDataService extends SessionDataService {
+  protected override createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
+    return Promise.resolve(new ArraySessionData(
+      checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot'),
+      this,
+    ))
+  }
+
+  open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
+  open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
+  open(id: SessionId): Promise<ReadonlySessionData> {
+    return Promise.reject(new Error(`session ${id} not found`))
+  }
+}
+
+export async function createLiveSession(ctx: Context, id: string, cwd = '/workspace'): Promise<Session> {
+  const data = await ctx.sessionData.create({
+    version: SESSION_FORMAT_VERSION,
+    id: SessionId(id),
+    createdAt: Date.now(),
+    cwd,
+    isSeeded: false,
+  })
+  const session = ctx.sessions.prepare(data, { mode: 'create' })
+  ctx.sessions.enter(session)
+  ctx.sessions.announce(session)
+  return session
+}
+
 /**
  * Register both tools through the real defineTool compiler on a real Cordis context with a live
- * Session/SessionProjectionRegistry/AgentRegistry and (by default) the published LocalJobRegistry. Only the reader, working
+ * SessionDataService/SessionStore/SessionProjectionRegistry/AgentRegistry and (by default) the published LocalJobRegistry. Only the reader, working
  * directory, attachment store and model resolver are fakes.
  */
 export async function toolHarness(options: ToolHarnessOptions = {}) {
@@ -94,6 +129,8 @@ export async function toolHarness(options: ToolHarnessOptions = {}) {
   const llm: Pick<LlmRuntime, 'resolveModelInfo'> = { resolveModelInfo }
   if (options.imageModel !== undefined) ctx.provide('llm', llm)
 
+  await ctx.plugin(TestSessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (options.jobs !== false) {
@@ -101,7 +138,7 @@ export async function toolHarness(options: ToolHarnessOptions = {}) {
     if (options.jobController !== false) ctx.jobs.attachController('mineru-test-controller')
   }
   const owner = ctx.plugin(() => {})
-  const session = Session.create(SessionId('mineru-tool-session'))
+  const session = await createLiveSession(ctx, 'mineru-tool-session', cwd)
   if (options.files?.length) {
     session.append('user/message', createUserMessage({
       source: { kind: 'user' }, content: options.files.map(attachment => ({ type: 'file' as const, attachment })),

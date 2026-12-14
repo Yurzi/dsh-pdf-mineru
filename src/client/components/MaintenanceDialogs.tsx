@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formatBytes } from '../helpers.js'
 import type { Maintenance } from '../maintenance-controller.js'
 import { cacheClearConfirmRequest } from '../maintenance.js'

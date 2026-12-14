@@ -6,20 +6,19 @@ import { AttachmentError, AttachmentId, type AttachmentStore } from '@deepseek-a
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { PtcRuntime, type PtcJsonValue, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
+import { PtcInspectableValue, PtcRuntime, type PtcJsonValue, type PtcOutput, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
-import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session/types'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcToolExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import ToolRuntime, { RUN_CODE_NAME, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import { describe, expect, it } from 'vitest'
 import { loaderFixture } from './support/loader-fixture.js'
 import { publishFixtureResult, type PublishedFixture } from './support/reader-harness.js'
-import { testAgent } from './support/tool-harness.js'
+import { createLiveSession, testAgent, TestSessionDataService } from './support/tool-harness.js'
 
 /**
  * Real-composition tier (DSH docs/testing.md): the app-boot Loader mounts the published Settings,
@@ -39,13 +38,41 @@ class InProcessPtcRuntime extends PtcRuntime {
     return { ...request, cwd: request.cwd ?? '/', timeoutMs: request.timeoutMs ?? 30_000 }
   }
   async run(spec: PtcRunSpec): Promise<PtcRunResult> {
+    const inspectableText = new WeakMap<object, string>()
+    const output: PtcOutput[] = []
+    const inspect = (...items: unknown[]) => {
+      for (const item of items) {
+        if (item !== null && typeof item === 'object' && inspectableText.has(item)) {
+          output.push({ type: 'text', text: inspectableText.get(item)! })
+        } else {
+          output.push({ type: 'text', text: typeof item === 'string' ? item : JSON.stringify(item) })
+        }
+      }
+    }
     const globals = spec.bindings.map(binding => binding.global)
-    const values = spec.bindings.map(binding => binding.functions)
+    const values = spec.bindings.map(binding => {
+      const wrapped: Record<string, (...args: unknown[]) => Promise<PtcJsonValue>> = Object.create(null)
+      for (const [fnName, fn] of Object.entries(binding.functions)) {
+        Object.defineProperty(wrapped, fnName, {
+          enumerable: true,
+          value: async (args: unknown, signal?: AbortSignal) => {
+            const raw = await fn(args, signal)
+            if (raw instanceof PtcInspectableValue) {
+              inspectableText.set(raw.value, raw.text)
+              return raw.value
+            }
+            return raw
+          },
+        })
+      }
+      return wrapped
+    })
     const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...args: string[]) => (...values: unknown[]) => Promise<PtcJsonValue>
     try {
-      return { logs: [], value: await new AsyncFunction(...globals, spec.program)(...values) }
+      const value = await new AsyncFunction('inspect', ...globals, spec.program)(inspect, ...values)
+      return { output, ...(spec.discardCompletion ? {} : { value }) }
     } catch (error) {
-      return { logs: [], error: { kind: 'exception', message: error instanceof Error ? error.message : String(error) } }
+      return { output, error: { kind: 'exception', message: error instanceof Error ? error.message : String(error) } }
     }
   }
 }
@@ -67,9 +94,11 @@ async function composedHost() {
     provide: ctx => { ctx.provide('fs', localFs) },
     services: [
       { id: 'system-prompt', name: 'systemPrompt', plugin: SystemPrompt },
+      { id: 'session-data', name: 'sessionData', plugin: TestSessionDataService },
+      { id: 'sessions', name: 'sessions', plugin: SessionStore },
       { id: 'session-projections', name: 'sessionProjections', plugin: SessionProjectionRegistry },
       { id: 'tools', name: 'tools', plugin: ToolRuntime },
-      { id: 'tool-executor-native', name: 'toolExecutorNative', plugin: NativeToolExecutor },
+      { id: 'tool-registry-native', name: 'toolRegistryNative', plugin: NativeToolRegistry },
       { id: 'agents', name: 'agents', plugin: AgentRegistry },
       { id: 'jobs', name: 'jobs', plugin: LocalJobRegistry, config: {} },
       { id: 'working-directory', name: 'workingDirectory', plugin: WorkingDirectoryService, config: { defaultDirectory: '/' } },
@@ -94,7 +123,7 @@ async function composedHost() {
   expect(ctx.jobs).toBeInstanceOf(LocalJobRegistry)
   ctx.jobs.attachController('composition-controller')
   const mint = async (name: string, mode: 'native' | 'ptc', cwd = project) => {
-    const session = Session.create(SessionId(name), [], { version: SESSION_FORMAT_VERSION, id: SessionId(name), createdAt: Date.now(), cwd, isSeeded: false })
+    const session = await createLiveSession(ctx, name, cwd)
     const owner = ctx.plugin(() => {})
     const agent = testAgent(owner.ctx, session)
     await ctx.agents.register(agent)
@@ -102,7 +131,7 @@ async function composedHost() {
       await owner.ctx.plugin(Object.assign(async (inner: Context) => {
         const scoped = createScope(inner, agent).ctx
         await scoped.plugin(InProcessPtcRuntime)
-        await scoped.plugin(PtcToolExecutor, {})
+        await scoped.plugin(PtcToolRegistry, {})
       }, { inject: ['tools', 'systemPrompt'] }))
     }
     return agent
@@ -161,10 +190,11 @@ describe('real composition with DSH tools, jobs and working directory', () => {
     expect(denied.error?.info).toMatchObject({ code: 'UNKNOWN_TOOL' })
 
     const program = await host.execute(coded, RUN_CODE_NAME, {
-      description: 'Read the fixture PDF', code: "return await tools.read_pdf({ file_path: 'paper.pdf' })",
+      description: 'Read the fixture PDF', code: "const res = await tools.read_pdf({ file_path: 'paper.pdf' }); inspect(res); return res",
     })
     expect(program.isError).toBe(false)
-    expect(program.value).toEqual({ logs: [], result: direct.value })
+    expect(program.value).toEqual({ logs: [expect.any(String)] })
+    expect((program.value as { logs: string[] }).logs[0]).toContain(host.published().resultId)
     const events = coded.session.snapshotEvents()
     const dispatch = events.find(event => event.type === 'tool/ptc-dispatch')
     expect(dispatch?.data).toMatchObject({ name: 'read_pdf', isError: false })

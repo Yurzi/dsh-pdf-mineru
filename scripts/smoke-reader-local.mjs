@@ -72,7 +72,7 @@ if (!file || !Number.isSafeInteger(page) || page < 1 || positional.length > 3
   const ctx = {
     fiber: { effectiveConfig: config },
     workingDirectory: { ensure: async () => process.cwd() },
-    tools: { register(definition) { definitions.push(definition); return noop }, schemas() { return [] } },
+    tools: { register(definition) { definitions.push(definition); return noop }, getAll() { return [] } },
     get(name) {
       if (name === 'settings') return { configure() { return noop }, mutate: async () => undefined }
       if (name === 'llm') return { resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }) }

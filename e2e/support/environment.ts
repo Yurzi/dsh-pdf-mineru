@@ -14,8 +14,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
-import { load } from 'js-yaml'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { satisfies } from 'semver'
 import manifest from '../../package.json' with { type: 'json' }
 
 /** Repository root. */
@@ -100,11 +100,7 @@ export function isolatedEnvironment(): Record<string, string> {
 
 /** Fail before installing or booting DSH when the test process is below the package's Node baseline. */
 function requireSupportedNode(): void {
-  const minimum = /^>=\s*(\d+)\.(\d+)\.(\d+)$/.exec(manifest.engines.node)
-  if (minimum === null) throw new Error(`engines.node "${manifest.engines.node}" is not a single ">=" lower bound`)
-  const current = process.versions.node.split('-')[0]!.split('.').map(Number)
-  const difference = current.map((part, index) => part - Number(minimum[index + 1])).find(part => part !== 0) ?? 0
-  if (difference < 0 || process.versions.node.includes('-')) {
+  if (!satisfies(process.versions.node, manifest.engines.node)) {
     throw new Error(`Node ${process.versions.node} cannot run the e2e suite; engines.node requires ${manifest.engines.node}`)
   }
 }
@@ -208,7 +204,7 @@ export function dumpConfig(e2e: Pick<E2EContext, 'cli' | 'env'>): string {
  */
 export function composedRows(e2e: Pick<E2EContext, 'cli' | 'env'>): ComposedRow[] {
   // The dump keeps `!!js` expressions; read it with the dialect the Loader uses.
-  return load(dumpConfig(e2e), { schema: entryListSchema }) as ComposedRow[]
+  return parseEntryYaml(dumpConfig(e2e)) as ComposedRow[]
 }
 
 /** The plugin's composed row. */

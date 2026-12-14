@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { patchActiveProvider, PROVIDER_MODELS, toggleOfficialModel } from '../helpers.js'
 import { useSettings } from '../settings-context.js'
 import { Row, RowGroup, SwitchRow, TextField } from './Field.js'

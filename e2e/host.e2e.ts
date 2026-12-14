@@ -84,7 +84,7 @@ describe('host plane', () => {
     expect(host.ctx.get('webServer')).toBeUndefined() // nothing listens: the GUI rows are off
     expect(host.ctx.tools.get('read_pdf')?.name).toBe('read_pdf')
     expect(host.ctx.tools.get('async_parse_pdf')?.name).toBe('async_parse_pdf')
-    expect(host.ctx.tools.schemas().map(schema => schema.name)).toEqual(expect.arrayContaining(['read_pdf', 'async_parse_pdf']))
+    expect(host.ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['read_pdf', 'async_parse_pdf']))
     expect(host.ctx.settings.describe().map(row => row.ns)).toContain('dsh-pdf-mineru')
   })
 

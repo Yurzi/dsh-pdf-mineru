@@ -1,5 +1,5 @@
 import { defineConfig, type UserConfig } from 'tsdown'
-import { cssModulesPlugin, CLIENT_EXTERNALS, CLIENT_ID } from './build/css-modules.ts'
+import { cssModulesPlugin, CLIENT_ID, CLIENT_STYLE_MARKER, isClientExternal } from './build/css-modules.ts'
 
 const host: UserConfig = {
   name: CLIENT_ID,
@@ -20,7 +20,6 @@ const host: UserConfig = {
   },
 }
 
-const requested = new Set(CLIENT_EXTERNALS)
 const client: UserConfig = {
   name: `${CLIENT_ID}/client`,
   entry: { client: 'src/client/index.ts' },
@@ -32,8 +31,8 @@ const client: UserConfig = {
   sourcemap: true,
   clean: false,
   deps: {
-    neverBundle: (id: string) => requested.has(id),
-    alwaysBundle: (id: string) => !requested.has(id),
+    neverBundle: isClientExternal,
+    alwaysBundle: (id: string) => !isClientExternal(id),
   },
   inputOptions: {
     resolve: {
@@ -52,7 +51,7 @@ const client: UserConfig = {
   outputOptions: {
     entryFileNames: 'client.js',
     banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(CLIENT_ID)}, factory: (require) => {`,
-    footer: 'return module.exports; } });',
+    footer: `return module.exports; }${CLIENT_STYLE_MARKER} });`,
     intro: 'var module = { exports: {} }; var exports = module.exports;',
   },
 }

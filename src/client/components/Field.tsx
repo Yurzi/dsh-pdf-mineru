@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { IconChevronDownOutlineRegular, Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Input, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useSettings } from '../settings-context.js'
 import { formatNumber, parseNumber, readNumber, writeNumber, type NumberFieldSpec } from '../units.js'
 import css from './Field.module.css'

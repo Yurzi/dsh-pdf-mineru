@@ -85,7 +85,7 @@ function createContext(definitions, config) {
     workingDirectory: { ensure: async () => process.cwd() },
     tools: {
       register(definition) { definitions.push(definition); return discard },
-      schemas() { return [] },
+      getAll() { return [] },
     },
     get(name) { return name === 'settings' ? { configure: () => discard } : undefined },
     inject() { return discard },

@@ -7,7 +7,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { AttachmentId, type AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { HostConnectionService, serverResponseSchema } from '@deepseek-ai/dsh-client-connection'
+import { ConnectionAuthentication, HostConnectionService, serverResponseSchema } from '@deepseek-ai/dsh-client-connection'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as mineru from '../src/index.js'
@@ -17,7 +17,6 @@ import { nonOwnerPeer } from './support/rpc-harness.js'
 
 // Real Cordis service tracing and Connection transport; no module mocks.
 type Route = WebRoute
-type BrowserAuth = ConstructorParameters<typeof HostConnectionService>[2]
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -75,13 +74,13 @@ async function hostFixture(trustedHosts: readonly string[] = []) {
   // store, credentials, listening socket, or live provider is used. Host/Origin
   // validation and the HTTP-to-Fetch RPC bridge remain the real implementation.
   const isAuthenticated = vi.fn(() => true)
-  const browserAuth = {
-    isAuthenticated, authenticateApi: vi.fn(() => undefined),
-  } satisfies Pick<BrowserAuth, 'isAuthenticated' | 'authenticateApi'>
   let connection!: HostConnectionService
   const provideConnection = () => ctx.plugin((owner: Context) => {
-    // BrowserAuth is a class with private state; the stub satisfies its used public surface above.
-    connection = new HostConnectionService(owner, trustedHosts, browserAuth as Pick<BrowserAuth, keyof typeof browserAuth> as BrowserAuth)
+    const auth = new ConnectionAuthentication(owner)
+    connection = new HostConnectionService(owner, trustedHosts)
+    auth.register({
+      authenticate: () => isAuthenticated() ? connection.browserPeer : undefined,
+    })
   })
   const settle = async () => {
     // A plugin's await() does not await its ctx.inject children. Walk every
@@ -110,7 +109,7 @@ async function hostFixture(trustedHosts: readonly string[] = []) {
 }
 
 // Exercise the actual registered node:http handler entirely in memory.
-async function request(route: Route, options: { host?: string | string[] | null; endpoint?: string; origin?: string } = {}) {
+async function request(route: Route, connection: HostConnectionService, options: { host?: string | string[] | null; endpoint?: string; origin?: string } = {}) {
   const { host = '127.0.0.1:3080', endpoint = 'mineru/config.get', origin } = options
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({
     type: 'client-request', rpcId: 'fixture-rpc', method: endpoint, payload: {},
@@ -126,7 +125,19 @@ async function request(route: Route, options: { host?: string | string[] | null;
     writeHead(code: number) { status = code; return this },
   })
   try {
-    await route.handler(req as unknown as IncomingMessage, res as unknown as ServerResponse)
+    const target = new URL(req.url, 'http://localhost')
+    const policy = typeof route.auth === 'function'
+      ? route.auth({ headers: req.headers, method: req.method, url: target, transport: 'http' })
+      : route.auth ?? 'required'
+    if (policy === 'deny') return { status: 403, body: 'forbidden' }
+    const admission = connection.admit({ headers: req.headers, method: req.method, url: target.href })
+    if ('rejection' in admission) {
+      return {
+        status: admission.rejection,
+        body: admission.rejection === 401 ? 'unauthorized' : admission.rejection === 503 ? 'authentication unavailable' : 'forbidden',
+      }
+    }
+    await route.handler(req as unknown as IncomingMessage, res as unknown as ServerResponse, admission.peer)
     return { status, body: Buffer.concat(chunks).toString('utf8') }
   } finally {
     req.destroy()
@@ -186,7 +197,7 @@ describe('installed host compatibility', () => {
     expect(host.registerRoute).toHaveBeenCalledOnce()
     const route = host.routes.get(RPC_CHANNEL)!
     expect(route).toMatchObject({ kind: 'prefix', path: RPC_CHANNEL, handler: expect.any(Function) })
-    const response = await request(route)
+    const response = await request(route, host.getConnection())
     expect(response.status).toBe(200)
     expect(JSON.parse(response.body)).toEqual({
       type: 'server-response', rpcId: 'fixture-rpc',
@@ -194,7 +205,7 @@ describe('installed host compatibility', () => {
     })
     // The host enforces trust inside the connection handler, not a route.authority
     // field. With no extra trusted hosts, a non-loopback authority is refused.
-    expect(await request(route, { host: 'remote.example:3080' })).toEqual({ status: 403, body: 'forbidden' })
+    expect(await request(route, host.getConnection(), { host: 'remote.example:3080' })).toEqual({ status: 403, body: 'forbidden' })
     expect(host.isAuthenticated).toHaveBeenCalledOnce()
 
     await plugin.dispose()
@@ -216,12 +227,12 @@ describe('installed host compatibility', () => {
     const route = host.routes.get(RPC_CHANNEL)!
     // Prove this is a channel-local restriction, not rejection by the global
     // trust fence or authentication fixture: native Connection allows this host.
-    expect(host.ctx.get('connection')!.requestRejection({ headers: { host: 'remote.example:3080' } })).toBeUndefined()
+    expect(host.ctx.get('connection')!.admit({ headers: { host: 'remote.example:3080' } })).toHaveProperty('peer')
     host.isAuthenticated.mockClear()
-    expect(await request(route, { host: 'remote.example:3080', endpoint: 'mineru/storage.stats' }))
+    expect(await request(route, host.getConnection(), { host: 'remote.example:3080', endpoint: 'mineru/storage.stats' }))
       .toEqual({ status: 403, body: 'forbidden' })
     expect(host.isAuthenticated).not.toHaveBeenCalled()
-    const local = await request(route, { endpoint: 'mineru/storage.stats' })
+    const local = await request(route, host.getConnection(), { endpoint: 'mineru/storage.stats' })
     expect(local.status).toBe(200)
     expect(JSON.parse(local.body).result.ok).toBe(true)
     expect(host.errors).toEqual([])
@@ -235,15 +246,15 @@ describe('installed host compatibility', () => {
     await host.start()
     const route = host.routes.get(RPC_CHANNEL)!
     host.isAuthenticated.mockReturnValueOnce(false)
-    expect(await request(route)).toEqual({ status: 401, body: 'unauthorized' })
-    expect(await request(route, { origin: 'https://remote.example' })).toEqual({ status: 403, body: 'forbidden' })
-    const unknown = await request(route, { endpoint: 'mineru/unknown' })
+    expect(await request(route, host.getConnection())).toEqual({ status: 401, body: 'unauthorized' })
+    expect(await request(route, host.getConnection(), { origin: 'https://remote.example' })).toEqual({ status: 403, body: 'forbidden' })
+    const unknown = await request(route, host.getConnection(), { endpoint: 'mineru/unknown' })
     expect(unknown.status).toBe(200)
     expect(serverResponseSchema.parse(JSON.parse(unknown.body))).toEqual({
       type: 'server-response', rpcId: 'fixture-rpc',
       result: { ok: false, error: { code: 'mineru/not-found', message: 'unknown endpoint: mineru/unknown', details: {} } },
     })
-    const invalid = await request(route, { endpoint: 'mineru/config.set' })
+    const invalid = await request(route, host.getConnection(), { endpoint: 'mineru/config.set' })
     expect(invalid.status).toBe(200)
     expect(serverResponseSchema.parse(JSON.parse(invalid.body))).toEqual({
       type: 'server-response', rpcId: 'fixture-rpc',
@@ -261,12 +272,12 @@ describe('installed host compatibility', () => {
     await host.start()
     const route = host.routes.get(RPC_CHANNEL)!
     for (const authority of ['localhost', 'LOCALHOST:3080', '127.0.0.1:80', '127.2.3.4:3080', '[::1]:3080']) {
-      expect((await request(route, { host: authority })).status, authority).toBe(200)
+      expect((await request(route, host.getConnection(), { host: authority })).status, authority).toBe(200)
     }
     for (const authority of [null, ['localhost', 'remote.example'], '', 'remote.example', 'localhost.remote.example',
       'localhost@remote.example', 'remote.example@localhost', 'localhost/path', 'localhost?query',
       ' localhost', 'localhost ', 'localhost\n', 'localhost\r\n', 'localhost:65536', '127.0.0.256', '127.0.0.1#remote.example']) {
-      expect(await request(route, { host: authority }), String(authority)).toEqual({ status: 403, body: 'forbidden' })
+      expect(await request(route, host.getConnection(), { host: authority }), String(authority)).toEqual({ status: 403, body: 'forbidden' })
     }
     expect(host.errors).toEqual([])
   })
@@ -336,14 +347,14 @@ describe('installed host compatibility', () => {
     try {
       // Bind transport admission to a peer minted by the real Connection service.
       const admission = vi.spyOn(connection, 'admit').mockReturnValue({ peer })
-      const response = await request(host.routes.get(RPC_CHANNEL)!, { endpoint: 'mineru/config.set' })
+      const response = await request(host.routes.get(RPC_CHANNEL)!, connection, { endpoint: 'mineru/config.set' })
       expect(response.status).toBe(200)
       expect(serverResponseSchema.parse(JSON.parse(response.body))).toEqual({
         type: 'server-response', rpcId: 'fixture-rpc',
         result: { ok: false, error: { code: 'mineru/forbidden', message: 'Owner access required', details: {} } },
       })
       admission.mockRestore()
-      const ownerResponse = await request(host.routes.get(RPC_CHANNEL)!)
+      const ownerResponse = await request(host.routes.get(RPC_CHANNEL)!, connection)
       expect(serverResponseSchema.parse(JSON.parse(ownerResponse.body)).result.ok).toBe(true)
       expect(host.errors).toEqual([])
     } finally {

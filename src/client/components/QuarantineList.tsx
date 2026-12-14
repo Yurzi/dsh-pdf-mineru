@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formatBytes } from '../helpers.js'
 import type { Maintenance } from '../maintenance-controller.js'
 import { useSettings } from '../settings-context.js'

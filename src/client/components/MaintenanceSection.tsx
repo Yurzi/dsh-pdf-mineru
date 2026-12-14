@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Button, IconCheckCircleOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCheckCircleOutlineRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { formatBytes } from '../helpers.js'
 import { useMaintenance } from '../maintenance-controller.js'
 import { useSettings } from '../settings-context.js'

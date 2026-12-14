@@ -1,4 +1,4 @@
-import { jsonSchemaToTs, renderToolsSdkPy } from '@deepseek-ai/dsh-tool-executor-ptc'
+import { jsonSchemaToTs, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { ToolArgsError, validateJsonSchemaValue, type JsonSchemaNode } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it } from 'vitest'
 import { toolHarness } from './support/tool-harness.js'
@@ -61,8 +61,8 @@ describe('compiled tool schemas', () => {
     const read = tools.find(tool => tool.name === 'read_pdf')!
     expect(jsonSchemaToTs(read.output.schema)).toMatch(/cursor: string \| null/)
     expect(jsonSchemaToTs(read.parameters as JsonSchemaNode)).toContain('cursor?: string')
-    const sdk = renderToolsSdkPy(tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters, output: tool.output.schema })))
-    for (const expected of ['async def read_pdf', 'async def async_parse_pdf', 'attachment_id: NotRequired[str]', 'file_path: NotRequired[str]', 'cursor: str | None']) {
+    const sdk = renderToolsSdk(tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters, output: tool.output.schema })))
+    for (const expected of ['read_pdf:', 'async_parse_pdf:', 'attachment_id?: string', 'file_path?: string', 'cursor: string | null']) {
       expect(sdk).toContain(expected)
     }
   })

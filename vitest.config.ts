@@ -1,4 +1,7 @@
+import { createRequire } from 'node:module'
 import { defineConfig } from 'vitest/config'
+
+const require = createRequire(import.meta.url)
 
 // Two projects share one invocation (`pnpm test`):
 // - unit: source-plane specs; never import the built lib/.
@@ -6,6 +9,11 @@ import { defineConfig } from 'vitest/config'
 //   packed artifact; they require `pnpm run build` first (`pnpm run check`
 //   orders typecheck → build → test). Select one with `vitest run --project <name>`.
 export default defineConfig({
+  resolve: {
+    alias: {
+      '@deepseek-ai/dsh-client-ui-slots/client': require.resolve('@deepseek-ai/dsh-client-ui-slots/src/client/index.ts'),
+    },
+  },
   test: {
     pool: 'forks',
     restoreMocks: true,

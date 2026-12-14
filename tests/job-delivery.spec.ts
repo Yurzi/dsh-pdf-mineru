@@ -3,10 +3,10 @@ import AgentRegistry, { emitAgentEvent } from '@deepseek-ai/dsh-agent'
 import { JobId, type JobEvent } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage, ToolCallId, type ContentBlock, type MessageId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -16,7 +16,7 @@ import { formatSingleSummaryProse } from '../src/reader/prose.js'
 import type { ParseSummaryView } from '../src/reader/views.js'
 import { registerTools } from '../src/tools/index.js'
 import { readerHarness } from './support/reader-harness.js'
-import { projectedReader, testAgent, type ToolReader } from './support/tool-harness.js'
+import { createLiveSession, projectedReader, testAgent, TestSessionDataService, type ToolReader } from './support/tool-harness.js'
 import { resultView, summaryView } from './support/views.js'
 
 const SUMMARY = summaryView({ summary: { page_count: 3, table_count: 1, image_count: 2, toc: [{ level: 1, title: 'Results', page: 2 }] } })
@@ -57,15 +57,17 @@ async function deliveryHarness(options: {
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  await ctx.plugin(TestSessionDataService)
+  await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalJobRegistry, {})
   await ctx.plugin(ToolJobs, {}) // default 2048-byte inline budget and host-owned wakeup policy
   ctx.provide('workingDirectory', { ensure: async () => '/workspace' })
 
   const owner = ctx.plugin(() => {})
-  const session = Session.create(SessionId('mineru-delivery'))
+  const session = await createLiveSession(ctx, 'mineru-delivery')
   const nextStep: UserMessage[] = []
   const nextTurn: UserMessage[] = []
   const remove = vi.fn((id: MessageId) => {

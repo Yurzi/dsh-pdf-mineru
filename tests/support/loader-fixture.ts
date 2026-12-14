@@ -72,7 +72,7 @@ export async function loaderFixture(options: LoaderFixtureOptions = {}) {
   if (entryPatch) await writeFile(join(dir, 'cordis.patch.yml'), JSON.stringify([{ id: 'mineru-custom', disabled: false }]))
   const profile: ProfileContext = {
     name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-    installAnchor: join(home, 'package.json'), cwd: home, home, overlays: [], telemetryDisabledEnv: undefined,
+    installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
   }
   const start = async () => {
     let rpc: ConnectionRpcHandler | undefined
@@ -82,7 +82,7 @@ export async function loaderFixture(options: LoaderFixtureOptions = {}) {
       ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
       options.provide?.(ctx)
       if (options.hostStandIns !== false) {
-        ctx.provide('tools', { register: registerTool, schemas: () => [] })
+        ctx.provide('tools', { register: registerTool, getAll: () => [] })
         ctx.provide('workingDirectory', { ensure: async () => home })
         ctx.provide('jobs', { start: () => { throw new Error('No jobs expected') } })
       }

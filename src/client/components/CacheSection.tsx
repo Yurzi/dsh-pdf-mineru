@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { PathLabel } from '@deepseek-ai/dsh-client-ui-primitives'
+import { PathLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { updateConfigSection } from '../helpers.js'
 import { useSettings } from '../settings-context.js'
 import { NUMBER_FIELDS } from '../units.js'

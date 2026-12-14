@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PROVIDER_TRAITS } from '../../config/model.js'
 import type { Translate } from '../locales.js'
 import type { CredentialState } from '../settings-controller.js'

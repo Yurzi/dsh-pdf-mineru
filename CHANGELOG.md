@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## 0.2.8
+
+### Changed
+
+- Raise the minimum DSH baseline to `>=0.3.0-rc.1 <0.4.0-0` and Node.js to `^24.22.3 || >=26.13.1`; align DSH peers, exact development SDK pins, Cordis vendor packages (`4.2.0`/`1.10.0`/`3.20.0`), React 19, and CI runtimes with `0.3.0-rc.1`.
+- Update the client entry, settings components, and tsdown bundler config to use `/client` subpath imports/augmentations (`@deepseek-ai/dsh-client-ui-slots/client`, `@deepseek-ai/dsh-client-ui-primitives/client`) and export compiled CSS module stylesheets via `meta().stylesheets` for `DocumentStyles` lifecycle management.
+- Migrate real-composition and package/E2E test suites from removed `@deepseek-ai/dsh-tool-executor-{native,ptc}`, `Session.create`, `tools.schemas()`, and `loadOverlayPatches` to `@deepseek-ai/dsh-tool-registry-{native,ptc}`, `SessionDataService`/`SessionStore`, `tools.getAll()`, `renderToolsSdk`, and `overlayPaths`.
+
+### Fixed
+
+- Wrap `WebRoute.auth` and forward the admitted `PeerScope` third argument in `registerLoopbackRpc` so loopback enforcement runs before route authorization and RPC requests work on `0.3.0-rc.1` `WebServer`.
+- Initialize the settings controller mutation lock `useRef` with `undefined` for React 19 type compatibility.
+
 ## 0.2.7
 
 ### Fixed

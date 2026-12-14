@@ -7,7 +7,7 @@ import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client
 import { SettingsPage, type MineruSettingsInjected } from './SettingsPage.js'
 import { en, NS, zh, type MineruKey } from './locales.js'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'dsh-pdf-mineru': MineruKey
   }

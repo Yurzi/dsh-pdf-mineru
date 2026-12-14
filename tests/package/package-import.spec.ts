@@ -32,7 +32,7 @@ describe('package contract', () => {
 
   it('aligns DSH peers and exact development pins with the engine baseline', async () => {
     const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
-    expect(manifest.engines).toEqual({ node: '>=24.9.0', dsh: '>=0.2.2-rc.5 <0.3.0-0' })
+    expect(manifest.engines).toEqual({ node: '^24.22.3 || >=26.13.1', dsh: '>=0.3.0-rc.1 <0.4.0-0' })
     const baseline = /^>=(\S+)/.exec(manifest.engines.dsh)![1]
     const dshPackages = (dependencies: Record<string, string>) => Object.entries(dependencies).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
     for (const [name, range] of dshPackages(manifest.peerDependencies)) expect(range, name).toBe(manifest.engines.dsh)
@@ -42,9 +42,9 @@ describe('package contract', () => {
   it('uses one target vendor version and keeps executors test-only', async () => {
     const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
     const vendors = {
-      '@deepseek-ai/cordis': '4.1.0',
-      '@deepseek-ai/cosmokit': '1.9.0',
-      '@deepseek-ai/schemastery': '3.19.0',
+      '@deepseek-ai/cordis': '4.2.0',
+      '@deepseek-ai/cosmokit': '1.10.0',
+      '@deepseek-ai/schemastery': '3.20.0',
     }
     for (const [name, version] of Object.entries(vendors)) {
       expect(manifest.peerDependencies[name], name).toBe('~' + version)
@@ -54,26 +54,26 @@ describe('package contract', () => {
       expect(satisfies(installed.version, manifest.peerDependencies[name]), name).toBe(true)
     }
     for (const name of ['group', 'include', 'loader', 'timer']) {
-      expect(manifest.devDependencies['@deepseek-ai/cordis-plugin-' + name], name).toBe(name === 'timer' ? '1.2.0' : '1.1.0')
+      expect(manifest.devDependencies['@deepseek-ai/cordis-plugin-' + name], name).toBe(name === 'timer' ? '1.3.0' : '1.2.0')
     }
-    for (const name of ['tool-executor-native', 'tool-executor-ptc', 'tool-jobs', 'output-retention']) {
+    for (const name of ['tool-registry-native', 'tool-registry-ptc', 'tool-jobs', 'output-retention']) {
       const packageName = '@deepseek-ai/dsh-' + name
-      expect(manifest.devDependencies[packageName], packageName).toBe('0.2.2-rc.5')
+      expect(manifest.devDependencies[packageName], packageName).toBe('0.3.0-rc.1')
       expect(manifest.dependencies, packageName).not.toHaveProperty(packageName)
       expect(manifest.peerDependencies, packageName).not.toHaveProperty(packageName)
     }
   })
 
   it.each([
-    ['0.2.1-rc.2', false, false],
-    ['0.2.2-rc.4', false, false],
-    ['0.2.2-rc.5', true, true],
-    ['0.2.2-rc.6', true, true],
-    ['0.2.2', true, true],
-    ['0.2.3-rc.1', false, true],
-    ['0.2.99', true, true],
-    ['0.3.0-rc.1', false, false],
-    ['0.3.0', false, false],
+    ['0.2.2', false, false],
+    ['0.3.0-alpha.4', false, false],
+    ['0.3.0-rc.1', true, true],
+    ['0.3.0-rc.2', true, true],
+    ['0.3.0', true, true],
+    ['0.3.1-rc.1', false, true],
+    ['0.3.99', true, true],
+    ['0.4.0-rc.1', false, false],
+    ['0.4.0', false, false],
   ])('distinguishes external peers from the host prerelease gate for %s', async (version, external, host) => {
     const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(satisfies(version, manifest.engines.dsh)).toBe(external)
@@ -84,7 +84,7 @@ describe('package contract', () => {
   })
 
   it.each([
-    ['22.19.0', false], ['24.8.0', false], ['24.9.0', true], ['26.0.0', true],
+    ['22.19.0', false], ['24.9.0', false], ['24.22.3', true], ['25.9.0', false], ['26.13.0', false], ['26.13.1', true], ['26.15.0', true],
   ])('enforces the Node runtime floor for %s', async (version, allowed) => {
     const manifest = JSON.parse(await readFile(new URL('../../package.json', import.meta.url), 'utf8'))
     expect(satisfies(version, manifest.engines.node)).toBe(allowed)
@@ -123,12 +123,17 @@ describe('package contract', () => {
     }
   }, 15_000)
 
-  it('imports the built host bundle', async () => {
+  it('imports the built host bundle and emits meta stylesheets in the client bundle', async () => {
+    const rootDir = fileURLToPath(new URL('../../', import.meta.url))
     const { stdout } = await execFileAsync(
       process.execPath,
       ['--input-type=module', '--eval', "await import('./lib/index.js'); process.stdout.write('ok')"],
-      { cwd: fileURLToPath(new URL('../../', import.meta.url)) },
+      { cwd: rootDir },
     )
     expect(stdout).toBe('ok')
+    const clientBundle = await readFile(join(rootDir, 'lib/client.js'), 'utf8')
+    expect(clientBundle).toContain('stylesheets:')
+    expect(clientBundle).not.toContain('data-plugin-css')
+    expect(clientBundle).not.toContain('document.head.appendChild')
   })
 })

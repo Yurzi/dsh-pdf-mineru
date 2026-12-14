@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Button, IconRefreshOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconRefreshOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { describeProbe } from '../settings-operations.js'
 import { useSettings } from '../settings-context.js'
 import css from './Connection.module.css'

@@ -4,7 +4,7 @@ This guide covers local setup, tests, end-to-end tests, manual verification, DSH
 
 ## Setup
 
-- Node.js `>=24.9.0` and the pnpm version named by `packageManager` in [package.json](package.json).
+- Node.js `^24.22.3 || >=26.13.1` and the pnpm version named by `packageManager` in [package.json](package.json).
 - `pnpm install` installs into a workspace-local store (`.pnpm-store/`, see [pnpm-workspace.yaml](pnpm-workspace.yaml)). DSH host packages are pinned exactly in `devDependencies` and `autoInstallPeers` is off, so the compiler sees one copy of each.
 - Generated output (`lib/`) is not committed. Run `pnpm run build` before installing the checkout into DSH with `link:` and before any smoke script; `test:e2e` builds for you.
 
