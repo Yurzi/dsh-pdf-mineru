@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { emitAgentEvent } from '@deepseek-ai/dsh-agent'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { JobId, type JobEvent } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
 import { createUserMessage, ToolCallId, type ContentBlock, type MessageId, type UserMessage } from '@deepseek-ai/dsh-llm'
@@ -83,7 +84,7 @@ async function deliveryHarness(options: {
     status: options.status ?? 'running', inject, followup,
     inbox: { nextStep, nextTurn, remove },
   })
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
 
   const held = heldSummary(options.summary ?? SUMMARY)
   const dispose = registerTools(ctx, {

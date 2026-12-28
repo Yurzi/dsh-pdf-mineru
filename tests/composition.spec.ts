@@ -2,6 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentError, AttachmentId, type AttachmentStore } from '@deepseek-ai/dsh-attachment'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -126,7 +127,7 @@ async function composedHost() {
     const session = await createLiveSession(ctx, name, cwd)
     const owner = ctx.plugin(() => {})
     const agent = testAgent(owner.ctx, session)
-    await ctx.agents.register(agent)
+    await registerTestAgent(ctx, agent)
     if (mode === 'ptc') {
       await owner.ctx.plugin(Object.assign(async (inner: Context) => {
         const scoped = createScope(inner, agent).ctx

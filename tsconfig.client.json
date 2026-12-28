@@ -13,6 +13,7 @@
     ]
   },
   "include": [
+    "tests/client*.spec.ts",
     "src/client/**/*.ts",
     "src/client/**/*.tsx",
     "src/types.d.ts"

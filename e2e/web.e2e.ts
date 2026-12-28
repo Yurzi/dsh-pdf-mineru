@@ -100,7 +100,7 @@ describe.skipIf(executablePath === undefined)('settings page in DSH Web', () => 
   /** Open the plugin's bundle detail from the Plugins panel and wait for the settings page. */
   async function openSettings(tab: Page): Promise<Locator> {
     await tab.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins' }).click()
-    await tab.locator('[data-plugin-package="dsh-pdf-mineru"]').getByRole('button', { name: `View ${localeEn.meta.title}` }).click()
+    await tab.getByRole('navigation', { name: 'Plugin navigation' }).getByRole('button', { name: localeEn.meta.title, exact: true }).click()
     const settings = tab.locator(PAGE)
     await settings.locator('#mineru-base-url').waitFor()
     return settings

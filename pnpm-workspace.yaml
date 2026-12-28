@@ -8,6 +8,7 @@ autoInstallPeers: false
 # esbuild's postinstall is needed by vite (through vitest) and tsdown.
 allowBuilds:
   esbuild: true
+  koffi: false # fs-local is a testkit peer. Tests use in-memory fixtures.
 
 # Workspace-local store: agent sandboxes only allow writes inside the project.
 storeDir: .pnpm-store

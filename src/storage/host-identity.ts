@@ -107,6 +107,8 @@ export async function ensureCoordinationDirectory(path: string): Promise<void> {
   }
 }
 
+class ReplacedCoordinationFile extends MinerUError {}
+
 export async function readCoordinationFile(
   path: string,
   maxBytes: number,
@@ -120,8 +122,10 @@ export async function readCoordinationFile(
     }
     handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     const current = await handle.stat()
-    if (!current.isFile() || current.size > maxBytes || before.ino !== current.ino || before.dev !== current.dev) {
-      throw locked(messages.changed ?? 'Storage coordination record changed while opening')
+    const changed = messages.changed ?? 'Storage coordination record changed while opening'
+    if (!current.isFile() || current.size > maxBytes) throw locked(changed)
+    if (before.ino !== current.ino || before.dev !== current.dev) {
+      throw new ReplacedCoordinationFile(failure('STORAGE_LOCKED', changed))
     }
     const buffer = Buffer.alloc(maxBytes + 1)
     let total = 0
@@ -137,6 +141,27 @@ export async function readCoordinationFile(
     if (error instanceof MinerUError) throw error
     throw locked(messages.unreadable ?? 'Storage coordination record cannot be safely read')
   } finally { await handle?.close() }
+}
+
+/**
+ * A peer can atomically rename its v3 fence between lstat and open. Discard
+ * that handle and allow one fresh, fully checked read only for the fence.
+ * Migration publishes the host identity first. Never recover a missing
+ * identity from a replacement or accept a second change during the retry.
+ */
+export async function readProtocolFence(path: string): Promise<string | undefined> {
+  try { return await readCoordinationFile(path, 1024) }
+  catch (error) {
+    if (!(error instanceof ReplacedCoordinationFile)) throw error
+    const raw = await readCoordinationFile(path, 1024)
+    if (raw === undefined) throw error
+    let record: Partial<ProcessLockPayload>
+    try { record = JSON.parse(raw) } catch { throw error }
+    if (!isProtocolFence(record, V3_FENCE_TOKEN)) throw error
+    const identity = await readHostIdentity(hostIdentityPath(join(dirname(path), '.lock')))
+    if (identity?.id !== fenceHostId(record)) throw error
+    return raw
+  }
 }
 
 export function currentHostname(options?: HostIdentityOptions): string {
@@ -349,7 +374,7 @@ export async function hostContextForRoot(root: string, options?: HostIdentityOpt
     if (error instanceof MinerUError) throw error
     throw locked('Storage coordination paths cannot be safely read')
   }
-  const fenceRaw = await readCoordinationFile(join(root, '.process.lock'), 1024)
+  const fenceRaw = await readProtocolFence(join(root, '.process.lock'))
   const identity = await verifyExistingHostIdentity(hostIdentityPath(join(root, '.lock')), options)
   if (fenceRaw !== undefined) {
     let value: unknown

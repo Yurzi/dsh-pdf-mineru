@@ -16,5 +16,8 @@
     "tests/**/*.ts",
     "e2e/**/*.ts",
     "src/types.d.ts"
+  ],
+  "exclude": [
+    "tests/client*.spec.ts"
   ]
 }

@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 
+## 0.2.9
+
+### Changed
+
+- Require DSH `>=0.4.0-rc.1 <0.5.0-0`, align peer ranges, development pins and Cordis dependencies, and declare the settings page’s credential service as `remote:credentials`.
+- Use `registerTestAgent` in host fixtures and type-check browser tests separately from host tests so the two Connection service declarations stay in their respective environments.
+
+### Fixed
+
+- Allow DSH 0.4.0-rc.1 to load the plugin. The previous engine and peer ranges excluded the entire 0.4 series ([#10](https://github.com/Yurzi/dsh-pdf-mineru/issues/10)).
+- Prevent spurious `STORAGE_LOCKED` failures when two processes migrate an idle v2 storage fence. A replaced fence is reopened once and must be a stable v3 record matching the existing host identity.
+
 ## 0.2.8
 
 ### Changed

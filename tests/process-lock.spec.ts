@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { fork, type ChildProcess } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +11,19 @@ import { listUseRecords } from '../src/storage/access-gate.js'
 import { hashHostname, hostIdentityPath, V2_FENCE_TOKEN, V3_FENCE_TOKEN } from '../src/storage/host-identity.js'
 import { StoragePaths } from '../src/storage/paths.js'
 import { tempRoot } from './support/storage-fixtures.js'
+
+// Pause exactly between lstat and open, without changing the real file checks.
+const interleave = vi.hoisted(() => ({ beforeOpen: undefined as ((path: string) => Promise<void>) | undefined }))
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...fs,
+    open: async (...args: Parameters<typeof fs.open>) => {
+      await interleave.beforeOpen?.(String(args[0]))
+      return await fs.open(...args)
+    },
+  }
+})
 
 let compiled: string
 const workers: ChildProcess[] = []
@@ -25,6 +38,7 @@ beforeAll(async () => {
   }
 })
 afterEach(async () => {
+  interleave.beforeOpen = undefined
   for (const child of workers.splice(0)) {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = new Promise<void>(resolve => child.once('exit', () => resolve()))
@@ -299,6 +313,40 @@ describe('scoped ProcessLock', () => {
       acquireTimeoutMs: 1000, pollIntervalMs: 2,
       osFingerprint: () => '2'.repeat(64),
     }).initialize()).rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED', message: expect.stringContaining('different machine') } })
+  })
+
+  it.each([1, 2])('accepts a peer migrating v2 during fence open %i', async openNumber => {
+    const { root, paths, lock } = await fixture()
+    await writeV2Fence(root, 'old-wifi')
+    const peer = new ProcessLock(paths)
+    let opens = 0
+    interleave.beforeOpen = async path => {
+      if (path !== paths.processLockFile() || ++opens !== openNumber) return
+      interleave.beforeOpen = undefined
+      await peer.initialize()
+    }
+    await lock.initialize()
+    expect(opens).toBe(openNumber)
+    expect(lock.ownerHostId).toBe(peer.ownerHostId)
+    expect(JSON.parse(await readFile(paths.processLockFile(), 'utf8'))).toEqual(protocolFence(V3_FENCE_TOKEN, await identityId(root)))
+  })
+
+  it.each(['foreign', 'legacy', 'unstable', 'missing identity'])('rejects a %s replacement during migration', async kind => {
+    const { root, paths, lock } = await fixture()
+    await writeV2Fence(root, 'old-wifi')
+    let opens = 0
+    const replaceAt = kind === 'missing identity' ? 1 : 2
+    interleave.beforeOpen = async path => {
+      if (path !== paths.processLockFile()) return
+      opens++
+      if (opens !== replaceAt && !(kind === 'unstable' && opens === replaceAt + 1)) return
+      const fence = kind === 'legacy' ? v2Fence('old-wifi')
+        : protocolFence(V3_FENCE_TOKEN, kind === 'unstable' ? await identityId(root) : 'ab'.repeat(32))
+      await writeFile(path + '.peer', JSON.stringify(fence))
+      await rename(path + '.peer', path)
+    }
+    await expect(lock.initialize()).rejects.toMatchObject({ failure: { code: 'STORAGE_LOCKED' } })
+    expect(opens).toBe(replaceAt + 1)
   })
 
   it('serializes two processes that race to create the host identity', async () => {

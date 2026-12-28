@@ -20,7 +20,7 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives/client', () => ({
   IconTrashOutlineRegular: () => null,
 }))
 
-import { apply } from '../src/client/index.js'
+import { apply, inject } from '../src/client/index.js'
 import { SettingsPage } from '../src/client/SettingsPage.js'
 import { en, NS, zh } from '../src/client/locales.js'
 
@@ -53,6 +53,7 @@ describe('bundle configuration registration', () => {
   it('waits for the bundle slot and registers only under its package key', () => {
     const f = fixture()
     apply(f.ctx)
+    expect(inject).toContain('remote:credentials')
     expect(f.inject).toHaveBeenCalledOnce()
     const [name, install] = f.inject.mock.calls[0]!
     expect(name).toBe('plugins.bundle.config')

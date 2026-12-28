@@ -12,7 +12,7 @@
   <a href="https://awesome-dsh-plugin.com"><img src="https://awesome-dsh-plugin.com/badge.svg" alt="Awesome DSH Plugin"></a>
   <a href="https://www.npmjs.com/package/dsh-pdf-mineru"><img src="https://img.shields.io/npm/v/dsh-pdf-mineru?style=flat-square&amp;label=npm&amp;color=CB3837" alt="npm version"></a>
   <a href="./package.json"><img src="https://img.shields.io/badge/Node.js-%5E24.22.3%20%7C%7C%20%3E%3D26.13.1-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js ^24.22.3 || >=26.13.1"></a>
-  <a href="./package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0--0-111827?style=flat-square" alt="DSH >=0.3.0-rc.1 <0.4.0-0"></a>
+  <a href="./package.json"><img src="https://img.shields.io/badge/DSH-%3E%3D0.4.0--rc.1%20%3C0.5.0--0-111827?style=flat-square" alt="DSH >=0.4.0-rc.1 <0.5.0-0"></a>
   <img src="https://img.shields.io/badge/MinerU-Official%20v4%20%7C%20Self--hosted%204.1%2B%20Tasks%20%7C%203.x%20legacy-2563EB?style=flat-square" alt="MinerU Official v4, Self-hosted 4.1+ Tasks, 3.x legacy">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-2EA44F?style=flat-square" alt="MIT License"></a>
 </p>
@@ -33,7 +33,7 @@
 
 ### 环境要求
 
-- DeepSeek Harness：版本范围以 [package.json](./package.json) 的 `engines.dsh` 为准（当前为 `>=0.3.0-rc.1 <0.4.0-0`）。
+- DeepSeek Harness：版本范围以 [package.json](./package.json) 的 `engines.dsh` 为准（当前为 `>=0.4.0-rc.1 <0.5.0-0`）。
 - Node.js `^24.22.3 || >=26.13.1`。
 - 设置页需要 DSH Web；没有 Web 服务的宿主仍可使用两个模型工具，配置直接写在 profile 中。
 
@@ -91,7 +91,9 @@ dsh plugin --profile web add link:/absolute/path/to/dsh-pdf-mineru
 
 ### 开始对话
 
-配置完成后直接用自然语言提出需求，Agent 会自行选择工具：
+配置完成后，选择标准模式（`standard`）新建会话。内置聊天模式（`chat`）只提供网页工具，无法调用 `read_pdf` 和 `async_parse_pdf`。
+
+在标准模式中直接用自然语言提出需求，Agent 会自行选择工具：
 
 - “读一下 `paper.pdf` 的目录，然后找出第 3 节里所有带编号的公式。”
 - “在后台解析 `/data/annual-report.pdf`，完成后告诉我它有哪些章节和表格。”

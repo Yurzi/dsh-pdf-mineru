@@ -13,7 +13,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.credentials']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'remote:credentials']
 
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-pdf-mineru: dictionaries')

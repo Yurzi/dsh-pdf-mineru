@@ -19,6 +19,7 @@ import {
   loadOrCreateHostIdentity,
   protocolFence,
   readCoordinationFile,
+  readProtocolFence,
   recoverHostIdentityFromId,
   V2_FENCE_TOKEN,
   V3_FENCE_TOKEN,
@@ -130,10 +131,10 @@ export class ProcessLock {
       try { await link(temporary, path) }
       catch (error) { if (errno(error) !== 'EEXIST') throw locked('Storage protocol fence requires local filesystem hard-link support') }
     } finally { await rm(temporary, { force: true }) }
-    return await readCoordinationFile(path, 1024)
+    return await readProtocolFence(path)
   }
   private async replaceV2Fence(path: string, expectedRaw: string, fence: ProcessLockPayload): Promise<void> {
-    const current = await readCoordinationFile(path, 1024)
+    const current = await readProtocolFence(path)
     let currentValue: unknown
     try { currentValue = JSON.parse(current ?? '') } catch { currentValue = undefined }
     if (isProtocolFence(currentValue as Partial<ProcessLockPayload> | undefined, V3_FENCE_TOKEN, fenceHostId(fence))) {
@@ -189,7 +190,7 @@ export class ProcessLock {
     const path = this.paths.processLockFile()
     for (let attempt = 0; attempt < 2; attempt++) {
       signal?.throwIfAborted()
-      const raw = await readCoordinationFile(path, 1024)
+      const raw = await readProtocolFence(path)
       if (raw === undefined) {
         await ensureCoordinationDirectory(this.lockDir)
         this.identity = await loadOrCreateHostIdentity(hostIdentityPath(this.lockDir), this.hostOptions)
@@ -252,7 +253,7 @@ export class ProcessLock {
           this.identity = await loadOrCreateHostIdentity(hostIdentityPath(this.lockDir), this.hostOptions)
           const v3 = protocolFence(V3_FENCE_TOKEN, this.identity.id)
           await this.replaceV2Fence(path, raw, v3)
-          const migrated = await readCoordinationFile(path, 1024)
+          const migrated = await readProtocolFence(path)
           let published: unknown
           try { published = JSON.parse(migrated ?? '') } catch { published = undefined }
           if (!isProtocolFence(published as Partial<ProcessLockPayload> | undefined, V3_FENCE_TOKEN, this.identity.id)) {
@@ -265,7 +266,7 @@ export class ProcessLock {
           return
         }
         if (attempt === 0) {
-          const latest = await readCoordinationFile(path, 1024)
+          const latest = await readProtocolFence(path)
           if (latest !== undefined && latest !== raw) {
             let latestValue: unknown
             try { latestValue = JSON.parse(latest) } catch { latestValue = undefined }

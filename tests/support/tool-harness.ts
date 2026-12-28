@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
+import { registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentId, type AttachmentStore, type FileAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { JobId } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry from '@deepseek-ai/dsh-jobs-local'
@@ -145,7 +146,7 @@ export async function toolHarness(options: ToolHarnessOptions = {}) {
     }), { surfaceOp: 'append' })
   }
   const agent = testAgent(owner.ctx, session, options.route ?? { provider: 'mock', model: 'vision' })
-  await ctx.agents.register(agent)
+  await registerTestAgent(ctx, agent)
 
   // Always spies, so callers can assert reader inputs whether or not they supplied an implementation.
   // Methods are bound so a real ReaderService instance can be passed as the reader.
